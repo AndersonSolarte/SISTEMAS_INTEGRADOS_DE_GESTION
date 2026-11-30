@@ -191,6 +191,26 @@ const StrategicActionItemVersion = sequelize.define('StrategicActionItemVersion'
   created_by: userId(false)
 }, commonOptions('pei_action_item_versions', [{ unique: true, fields: ['action_item_id', 'version'] }]));
 
+const StrategicActionItemChange = sequelize.define('StrategicActionItemChange', {
+  id: uuidPk(),
+  action_plan_id: { type: DataTypes.UUID, allowNull: false },
+  action_item_id: { type: DataTypes.UUID, allowNull: false },
+  status: { type: DataTypes.STRING(24), allowNull: false, defaultValue: 'pending' },
+  base_version: { type: DataTypes.INTEGER, allowNull: false },
+  revision: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+  base_snapshot: { type: DataTypes.JSONB, allowNull: false },
+  proposed_snapshot: { type: DataTypes.JSONB, allowNull: false },
+  changes: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  history: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  created_by: userId(false),
+  updated_by: userId(false),
+  approved_by: userId(),
+  approved_at: { type: DataTypes.DATE, allowNull: true }
+}, commonOptions('pei_action_item_changes', [
+  { fields: ['action_plan_id', 'status'] },
+  { unique: true, fields: ['action_item_id'], where: { status: 'pending' } }
+]));
+
 const StrategicWorkflowEvent = sequelize.define('StrategicWorkflowEvent', {
   id: uuidPk(),
   action_plan_id: { type: DataTypes.UUID, allowNull: false },
@@ -515,6 +535,7 @@ const models = {
   StrategicActionPlan,
   StrategicActionItem,
   StrategicActionItemVersion,
+  StrategicActionItemChange,
   StrategicWorkflowEvent,
   StrategicMeeting,
   StrategicMeetingParticipant,

@@ -112,8 +112,7 @@ const transitionPlan = async ({ req, actionPlan, action, comment = '', metadata 
   return actionPlan;
 };
 
-const saveActionItem = async ({ req, actionPlan, payload, item = null }) => sequelize.transaction(async (transaction) => {
-  const previous = item?.toJSON() || null;
+const prepareActionItemValues = async ({ req, actionPlan, payload, item = null, transaction }) => {
   const code = cleanCode(payload.code || item?.code || `ACT-${Date.now()}`);
   const incomingCustomValues = payload.custom_values
     && typeof payload.custom_values === 'object'
@@ -132,7 +131,7 @@ const saveActionItem = async ({ req, actionPlan, payload, item = null }) => sequ
     action_plan_id: actionPlan.id,
     strategic_element_id: payload.strategic_element_id || null,
     code,
-    activity: String(payload.activity || '').trim(),
+    activity: String(payload.activity || ''),
     indicator_type: payload.indicator_type || null,
     indicator: payload.indicator || null,
     target: payload.target || null,
@@ -165,7 +164,7 @@ const saveActionItem = async ({ req, actionPlan, payload, item = null }) => sequ
     values.custom_values.institutional_policy_lines || values.custom_values.lineasAccionPolitica,
     policyCatalog, preservedCustomValues.policy_statistics
   );
-  if (!values.activity) {
+  if (!values.activity.trim()) {
     const firstCustomVal = Object.values(values.custom_values || {}).find((val) => String(val || '').trim().length > 0);
     if (firstCustomVal) {
       values.activity = String(firstCustomVal).trim();
@@ -202,6 +201,15 @@ const saveActionItem = async ({ req, actionPlan, payload, item = null }) => sequ
     err.statusCode = 400;
     throw err;
   }
+  const coding = require('./actionItemCodingService');
+  if (item && coding.ACTIVITY_CODE.test(item.code)) Object.assign(values, coding.codedValues(values, item.code, { preserveWhitespace: true }));
+  return values;
+};
+
+const withItemTransaction = (transaction, work) => transaction ? work(transaction) : sequelize.transaction(work);
+const saveActionItem = async ({ req, actionPlan, payload, item = null, transaction = null }) => withItemTransaction(transaction, async (transaction) => {
+  const previous = item?.toJSON() || null;
+  const values = await prepareActionItemValues({ req, actionPlan, payload, item, transaction });
   if (item) {
     await StrategicActionItemVersion.create({
       action_item_id: item.id, version: item.version, snapshot: previous,
@@ -333,4 +341,4 @@ const findActionPlans = async ({ year, termId, status, catalogItemId, includeIte
   });
 };
 
-module.exports = { sha256, cleanCode, requestMeta, audit, getWorkflow, transitionPlan, saveActionItem, upsertMonitoring, findActionPlans };
+module.exports = { sha256, cleanCode, requestMeta, audit, getWorkflow, transitionPlan, saveActionItem, prepareActionItemValues, upsertMonitoring, findActionPlans };

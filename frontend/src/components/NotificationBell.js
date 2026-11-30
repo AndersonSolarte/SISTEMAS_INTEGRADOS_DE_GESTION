@@ -123,6 +123,10 @@ const NotificationBell = () => {
     }
 
     const planId = notif.action_plan_id || notif.metadata?.action_plan_id || notif.metadata?.plan_id;
+    if (notif.type === 'action_item_change_review' && planId) {
+      navigate(`/dashboard/planeacion-efectividad?planId=${encodeURIComponent(planId)}&activityChange=${encodeURIComponent(notif.metadata?.request_id || '')}&changeRevision=${encodeURIComponent(notif.metadata?.revision || '')}`);
+      return;
+    }
     const isChat = notif.type === 'action_plan_chat_message';
     const isAdj = notif.type === 'action_plan_adjustments';
 

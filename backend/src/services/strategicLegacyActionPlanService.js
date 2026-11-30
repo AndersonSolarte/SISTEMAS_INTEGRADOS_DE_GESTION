@@ -323,13 +323,14 @@ const performLegacyReconciliation = async ({ planCode = null } = {}) => {
           observations_s1: row.observaciones_ip, observations_s2: row.observaciones_iip,
           total_progress: row.total_ejecucion
         });
-        const custom = fillMissing(item.custom_values || {}, sourceCustom);
+        const editedInApplication = Number(item.version || 1) > 1;
+        const custom = editedInApplication ? { ...(item.custom_values || {}) } : fillMissing(item.custom_values || {}, sourceCustom);
         custom.legacy_plan_accion_id = row.id;
         const sourceText = {};
         const { ACTIVITY_CODE, codedValues } = require('./actionItemCodingService');
         const sourceIndicator = ACTIVITY_CODE.test(item.code || '')
           ? codedValues({ indicator: row.indicador, indicator_type: item.indicator_type }, item.code).indicator : row.indicador;
-        if (sameLegacyActivity(item, row) && (item.activity !== row.actividad || item.indicator !== sourceIndicator)) {
+        if (!editedInApplication && sameLegacyActivity(item, row) && (item.activity !== row.actividad || item.indicator !== sourceIndicator)) {
           custom.legacy_text_before_normalization = custom.legacy_text_before_normalization || {
             activity: item.activity, indicator: item.indicator
           };
@@ -338,7 +339,7 @@ const performLegacyReconciliation = async ({ planCode = null } = {}) => {
           custom.activity = row.actividad;
           custom.indicator = sourceIndicator;
         }
-        const repaired = fillMissing({ indicator_type: item.indicator_type, starts_on: item.starts_on,
+        const repaired = editedInApplication ? { indicator_type: item.indicator_type, starts_on: item.starts_on, ends_on: item.ends_on, target: item.target } : fillMissing({ indicator_type: item.indicator_type, starts_on: item.starts_on,
           ends_on: item.ends_on, target: item.target }, {
           indicator_type: row.tipo_indicador, starts_on: row.fecha_inicio, ends_on: row.fecha_fin, target: row.meta
         });

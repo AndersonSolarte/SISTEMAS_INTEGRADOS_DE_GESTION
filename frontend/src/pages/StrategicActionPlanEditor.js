@@ -1,3 +1,5 @@
+import ActionItemChangeReviewPanel from '../components/ActionItemChangeReviewPanel';
+import { activityChangeEditPayload } from '../utils/activityChangeEditPayload';
 import { chatChannelMessages, planningChatPeers } from '../utils/actionPlanChatChannels';
 import AdminActionPlanChatRecipient from '../components/AdminActionPlanChatRecipient';
 import { mergeActivityTemplateValues } from '../utils/activityTemplateValues';
@@ -409,6 +411,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   const [timelineForm, setTimelineForm] = useState({ starts_on: '', ends_on: '', reason: '' });
   const [savingTimeline, setSavingTimeline] = useState(false);
   const [tab, setTab] = useState('activities');
+  const activityChangeFocus = new URLSearchParams(window.location.search).get('activityChange');
+  const activityChangeRevision = new URLSearchParams(window.location.search).get('changeRevision');
+  useEffect(() => { if (open && activityChangeFocus) setTab('activities'); }, [open, planId, activityChangeFocus, activityChangeRevision]);
   const [detail, setDetail] = useState(null);
   const [structure, setStructure] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -481,6 +486,10 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   const [published, setPublished] = useState(null);
   const [dynamicImportPreview, setDynamicImportPreview] = useState(null);
   const [editingItemId, setEditingItemId] = useState(null);
+  const [editingProposalRevision, setEditingProposalRevision] = useState(0);
+  const [initialEditingItem, setInitialEditingItem] = useState(null);
+  const [editingItemVersion, setEditingItemVersion] = useState(null);
+  const [activityChangeRequests, setActivityChangeRequests] = useState([]);
   const [syncingMinute, setSyncingMinute] = useState(false);
   // eslint-disable-next-line no-unused-vars
   const [lastDriveSync, setLastDriveSync] = useState(null);
@@ -2351,9 +2360,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     if (!isPlanningAdmin && isStage1Expired) {
       return enqueueSnackbar(`El plazo de formulación de la Etapa 1 finalizó el ${stage1EndsOn}. Solicite una prórroga a Planeación y Efectividad.`, { variant: 'error' });
     }
-    const primaryActivity = (item.activity || '').trim() ||
-      String(item.custom_values?.[activityFields[0]?.key] || '').trim() ||
-      String(Object.values(item.custom_values || {}).find((v) => String(v || '').trim()) || '').trim();
+    const primaryActivity = [item.activity, item.custom_values?.[activityFields[0]?.key], ...Object.values(item.custom_values || {})].map(value => String(value ?? '')).find(value => value.trim()) ?? '';
 
     if (!primaryActivity) return enqueueSnackbar('Escriba el nombre o descripción principal del registro.', { variant: 'warning' });
     const missingField = activityFields.find((field) => field.required && (Array.isArray(fieldValue(field)) ? !fieldValue(field).length : !String(fieldValue(field) || '').trim()));
@@ -2484,7 +2491,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         ends_on: item.ends_on || payloadCustomValues.ends_on || payloadCustomValues.fecha_fin || defaultEndDate || null,
         co_responsibles: coRespPayload,
         custom_values: payloadCustomValues,
-        justification: editingItemId ? 'Actualización desde el formulario dinámico' : null
+        justification: editingItemId ? 'Actualización desde el formulario dinámico' : null,
+        ...(editingItemId ? { expected_proposal_revision: editingProposalRevision, expected_item_version: editingItemVersion } : {})
       };
 
       // Si el campo directo de responsable existe en el schema, asignarlo en payload raíz
@@ -2494,11 +2502,13 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         }
       });
 
-      if (editingItemId) await strategicPlanningService.updateItem(planId, editingItemId, payload);
-      else await strategicPlanningService.addItem(planId, payload);
+      const changePayload = editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) ? activityChangeEditPayload(payload, initialEditingItem, item) : payload;
+      const savedResponse = editingItemId ? await strategicPlanningService.updateItem(planId, editingItemId, changePayload) : await strategicPlanningService.addItem(planId, payload);
+      const awaitingApproval = savedResponse.data?.pending_approval === true;
+      if (awaitingApproval && !savedResponse.data?.email_delivery?.success) enqueueSnackbar('La propuesta quedó guardada; no se confirmó el correo de evidencia.', { variant: 'warning' });
       const wasEditing = Boolean(editingItemId);
       setItem(getInitialItem()); setEditingItemId(null);
-      enqueueSnackbar(wasEditing ? 'Actividad actualizada; la versión anterior quedó en el historial.' : 'Actividad agregada al plan.', { variant: 'success' });
+      enqueueSnackbar(awaitingApproval ? 'Propuesta guardada para revisión. La actividad oficial permanece sin cambios.' : wasEditing ? 'Actividad actualizada; la versión anterior quedó en el historial.' : 'Actividad agregada al plan.', { variant: 'success' });
       try {
         await load();
         onChanged?.();
@@ -2514,7 +2524,11 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     finally { setSaving(false); }
   };
 
-  const editItem = (row) => {
+  const editItem = (row, proposal = null) => {
+    const pending = proposal || activityChangeRequests.find(change => change.status === 'pending' && String(change.action_item_id) === String(row.id) && String(change.action_plan_id) === String(detail?.id));
+    setEditingProposalRevision(pending?.revision || 0);
+    setEditingItemVersion(row.version);
+    if (pending) row = { ...row, ...pending.proposed_snapshot, custom_values: { ...row.custom_values, ...pending.proposed_snapshot.custom_values } };
     setEditingItemId(row.id);
     const actField = activityFields.find(isActivityField);
     const initialActivity = row.activity || (actField && row.custom_values?.[actField.key]) || '';
@@ -2549,13 +2563,18 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       editCustomValues.indicadorResultadoActivo = true;
     }
 
-    setItem({
-      macroactivity: '', activity: initialActivity, indicator_type: row.indicator_type || '',
-      starts_on: initialStartsOn, ends_on: initialEndsOn, indicator: row.indicator || '',
-      target: row.target || '', co_responsibles: parseCoResponsibles(initialCoResp), budget: '',
+    const initialIndicators = resolveIndicatorValues(editCustomValues);
+    Object.assign(editCustomValues, initialIndicators);
+    const initialKind = ['Resultado', 'Logro', 'Impacto'].find(kind => initialIndicators[`indicador${kind}Activo`]);
+    const editableItem = {
+      macroactivity: '', activity: initialActivity, indicator_type: row.indicator_type || initialKind || '',
+      starts_on: initialStartsOn, ends_on: initialEndsOn, indicator: row.indicator || (initialKind && initialIndicators[`indicador${initialKind}`]) || '',
+      target: row.target || (initialKind && initialIndicators[`meta${initialKind}`]) || '', co_responsibles: parseCoResponsibles(initialCoResp), budget: '',
       custom_values: editCustomValues
-    });
-    setTimeout(() => document.getElementById('activity-capture-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+    };
+    setItem(editableItem);
+    setInitialEditingItem(JSON.parse(JSON.stringify(editableItem)));
+    setTimeout(() => document.getElementById('activity-capture-form')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0);
   };
 
   const handleOpenRowMenu = (event, row) => {
@@ -3818,6 +3837,76 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     }
   };
 
+  const renderActivityCaptureForm = () => (
+                <Paper id="activity-capture-form" variant="outlined" sx={{ borderRadius: 4, p: { xs: 1.75, sm: 2.25, md: 2.5 }, bgcolor: '#ffffff', borderColor: editingItemId ? '#8eb5dc' : '#e2e4ee', boxShadow: '0 10px 30px rgba(75,83,125,.065)', scrollMarginTop: 20 }}>
+                  <Stack direction="row" spacing={1.25} alignItems="center" mb={2}>
+                    <Box sx={{ width: 34, height: 34, borderRadius: 2.5, bgcolor: '#e6f1ff', color: '#5688c7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 14 }}>
+                      1
+                    </Box>
+                    <Typography variant="h6" fontWeight={900} color="#303a53" sx={{ fontSize: 17, lineHeight: 1.2 }}>{editingItemId ? 'Editar actividad' : 'Registrar una actividad'}</Typography>
+                  </Stack>
+                  {editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) && <Alert severity="info" sx={{ mb: 2 }}>Está editando una propuesta. Guardar no modifica la actividad del líder; solo Planeación y Efectividad puede aprobar la versión definitiva.</Alert>}
+                  {editingItemId && user?.role === 'planeacion_efectividad' && activityChangeRequests.some(change => change.status === 'pending' && String(change.action_item_id) === String(editingItemId) && Number(change.base_version) !== Number(editingItemVersion)) && <Alert severity="warning" sx={{ mb: 2 }}>La versión oficial cambió. Revise los campos vigentes y guarde la propuesta nuevamente antes de aprobar.</Alert>}
+                  <Stack spacing={{ xs: 2, sm: 2.5 }} sx={{ minWidth: 0 }}>
+                    {activityFields.reduce((rows, field) => {
+                      const fullWidth = isActivityField(field) || isIndicatorBlockField(field)
+                        || ['long_text', 'file'].includes(field.data_type);
+                      const category = relationRole(field) ? 'strategic' : 'details';
+                      const last = rows[rows.length - 1];
+                      if (fullWidth || !last || last.fullWidth || last.category !== category || last.fields.length === 3) {
+                        rows.push({ category, fullWidth, fields: [field] });
+                      } else {
+                        last.fields.push(field);
+                      }
+                      return rows;
+                    }, []).map((row) => (
+                      <Box key={row.fields[0].key} sx={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'flex-start',
+                        gap: { xs: 2, sm: 2.25 },
+                        minWidth: 0
+                      }}>
+                        {row.fields.map((field) => (
+                          <Box key={field.key} sx={{
+                            flex: row.fullWidth ? '1 1 100%' : '1 1 18rem',
+                            minWidth: 0,
+                            maxWidth: '100%',
+                            '& > *': { minWidth: 0, width: '100%' },
+                            '& .MuiFormControl-root': { minWidth: 0, width: '100%' },
+                            '& .MuiFormHelperText-root': { overflowWrap: 'anywhere' }
+                          }}>
+                            {renderConfiguredField(field)}
+                          </Box>
+                        ))}
+                      </Box>
+                    ))}
+                  </Stack>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="flex-end" mt={2.25}>
+                    <Button
+                      variant="contained"
+                      startIcon={<Add />}
+                      disabled={saving || (!isPlanningAdmin && isStage1Expired)}
+                      onClick={saveItem}
+                      sx={{
+                        minWidth: 240,
+                        height: 42,
+                        borderRadius: 2.5,
+                        textTransform: 'none',
+                        fontWeight: 950,
+                        fontSize: 15,
+                        background: 'linear-gradient(135deg,#2563eb,#5546e8)',
+                        boxShadow: '0 6px 16px rgba(55,84,210,.22)',
+                        '&:hover': { background: 'linear-gradient(135deg,#1f56d2,#4939d3)' }
+                      }}
+                    >
+                      {saving ? 'Guardando registro…' : editingItemId ? (user?.role === 'administrador' || editingProposalRevision > 0 ? 'Guardar propuesta para revisión' : 'Guardar cambios') : 'Crear actividad'}
+                    </Button>
+                    {editingItemId && <Button variant="text" onClick={() => { setEditingItemId(null); setItem(getInitialItem()); }} sx={{ ml: { sm: 1 }, mt: { xs: 1, sm: 0 }, textTransform: 'none', fontWeight: 850 }}>Cancelar edición</Button>}
+                  </Stack>
+                </Paper>
+  );
+
   return (
     <Dialog
       open={open}
@@ -4104,71 +4193,10 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                   )}
                 </Paper>
 
-                <Paper id="activity-capture-form" variant="outlined" sx={{ borderRadius: 4, p: { xs: 1.75, sm: 2.25, md: 2.5 }, bgcolor: '#ffffff', borderColor: editingItemId ? '#8eb5dc' : '#e2e4ee', boxShadow: '0 10px 30px rgba(75,83,125,.065)', scrollMarginTop: 20 }}>
-                  <Stack direction="row" spacing={1.25} alignItems="center" mb={2}>
-                    <Box sx={{ width: 34, height: 34, borderRadius: 2.5, bgcolor: '#e6f1ff', color: '#5688c7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 14 }}>
-                      1
-                    </Box>
-                    <Typography variant="h6" fontWeight={900} color="#303a53" sx={{ fontSize: 17, lineHeight: 1.2 }}>{editingItemId ? 'Editar actividad' : 'Registrar una actividad'}</Typography>
-                  </Stack>
-                  <Stack spacing={{ xs: 2, sm: 2.5 }} sx={{ minWidth: 0 }}>
-                    {activityFields.reduce((rows, field) => {
-                      const fullWidth = isActivityField(field) || isIndicatorBlockField(field)
-                        || ['long_text', 'file'].includes(field.data_type);
-                      const category = relationRole(field) ? 'strategic' : 'details';
-                      const last = rows[rows.length - 1];
-                      if (fullWidth || !last || last.fullWidth || last.category !== category || last.fields.length === 3) {
-                        rows.push({ category, fullWidth, fields: [field] });
-                      } else {
-                        last.fields.push(field);
-                      }
-                      return rows;
-                    }, []).map((row) => (
-                      <Box key={row.fields[0].key} sx={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'flex-start',
-                        gap: { xs: 2, sm: 2.25 },
-                        minWidth: 0
-                      }}>
-                        {row.fields.map((field) => (
-                          <Box key={field.key} sx={{
-                            flex: row.fullWidth ? '1 1 100%' : '1 1 18rem',
-                            minWidth: 0,
-                            maxWidth: '100%',
-                            '& > *': { minWidth: 0, width: '100%' },
-                            '& .MuiFormControl-root': { minWidth: 0, width: '100%' },
-                            '& .MuiFormHelperText-root': { overflowWrap: 'anywhere' }
-                          }}>
-                            {renderConfiguredField(field)}
-                          </Box>
-                        ))}
-                      </Box>
-                    ))}
-                  </Stack>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="flex-end" mt={2.25}>
-                    <Button
-                      variant="contained"
-                      startIcon={<Add />}
-                      disabled={saving || (!isPlanningAdmin && isStage1Expired)}
-                      onClick={saveItem}
-                      sx={{
-                        minWidth: 240,
-                        height: 42,
-                        borderRadius: 2.5,
-                        textTransform: 'none',
-                        fontWeight: 950,
-                        fontSize: 15,
-                        background: 'linear-gradient(135deg,#2563eb,#5546e8)',
-                        boxShadow: '0 6px 16px rgba(55,84,210,.22)',
-                        '&:hover': { background: 'linear-gradient(135deg,#1f56d2,#4939d3)' }
-                      }}
-                    >
-                      {saving ? 'Guardando registro…' : editingItemId ? 'Guardar cambios' : 'Crear actividad'}
-                    </Button>
-                    {editingItemId && <Button variant="text" onClick={() => { setEditingItemId(null); setItem(getInitialItem()); }} sx={{ ml: { sm: 1 }, mt: { xs: 1, sm: 0 }, textTransform: 'none', fontWeight: 850 }}>Cancelar edición</Button>}
-                  </Stack>
-                </Paper>
+                <ActionItemChangeReviewPanel planId={detail.id} user={user} refreshKey={detail} editingItemId={editingItemId} onRequestsChange={setActivityChangeRequests} editor={editingProposalRevision > 0 ? renderActivityCaptureForm() : null}
+                  onEdit={request => { const official = detail.items?.find(row => String(row.id) === String(request.action_item_id)); if (official) editItem(official, request); else enqueueSnackbar('Actualice el plan para cargar la actividad de esta propuesta.', { variant: 'warning' }); }}
+                  onApproved={async () => { setEditingItemId(null); setItem(getInitialItem()); await load(); onChanged?.(); }} />
+                {(!editingItemId || editingProposalRevision === 0) && renderActivityCaptureForm()}
 
                 <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 4, background: 'linear-gradient(135deg,#f7fbf9,#f7f6ff)', borderColor: '#e0e7e5', boxShadow: '0 4px 16px rgba(75,83,125,.035)' }}>
                   <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} gap={2}>

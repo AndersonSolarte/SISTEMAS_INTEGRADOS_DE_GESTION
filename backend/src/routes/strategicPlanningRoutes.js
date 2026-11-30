@@ -69,6 +69,8 @@ router.get('/action-plans/:id/items-template', permit('pei_formular'), c.downloa
 router.post('/action-plans/:id/items-import/preview', permit('pei_formular'), upload.single('file'), c.previewDynamicItems);
 router.post('/action-items-imports/:importId/confirm', permit('pei_formular'), c.confirmDynamicItems);
 router.patch('/action-plans/:id/items/:itemId', permit('pei_formular'), c.updateActionItem);
+router.get('/action-plans/:id/activity-changes', permit(), c.listActionItemChanges);
+router.post('/action-plans/:id/items/:itemId/changes/:requestId/approve', permit(), c.approveActionItemChange);
 router.delete('/action-plans/:id/items/:itemId', permit('pei_formular'), c.deleteActionItem);
 router.post('/action-plans/:id/items/:itemId/replicate', permit('pei_formular'), c.replicateActionItem);
 router.post('/action-plans/:id/items/:itemId/leader-feedback', permit(), c.reviewExecutionActionItem);

@@ -1523,6 +1523,11 @@ const updateActionItem = wrap(async (req, res) => {
   const actionPlan = await StrategicActionPlan.findByPk(item.action_plan_id);
   await ensureCanModifyActionPlanItems(actionPlan, req);
   await ensureActionPlanSchemaSnapshot(actionPlan);
+  const pendingChange = await require('../models').StrategicActionItemChange.findOne({ where: { action_item_id: item.id, status: 'pending' } });
+  if (req.user.role === 'administrador' || pendingChange) {
+    const result = await require('../services/actionItemChangeService').getActionItemChangeService().submit({ req, planId: actionPlan.id, itemId: item.id, payload: req.body });
+    return ok(res, result, 'Propuesta guardada. La actividad oficial no cambia hasta la aprobación de Planeación y Efectividad.');
+  }
   const updated = await saveActionItem({ req, actionPlan, payload: req.body, item });
 
   // Garantizar la creación inmediata de la carpeta en Drive para el periodo correspondiente sin borrar el anterior
@@ -1533,6 +1538,21 @@ const updateActionItem = wrap(async (req, res) => {
   await refreshActionRepository(actionPlan.term_id, req, 'activity_updated');
   syncSinglePlanOfficialWorkbook(actionPlan.id).catch((err) => console.warn('[Drive Auto-sync warning]:', err.message));
   ok(res, updated);
+});
+
+const listActionItemChanges = wrap(async (req, res) => {
+  const rows = await require('../services/actionItemChangeService').getActionItemChangeService().list({ actor: req.user, planId: req.params.id });
+  ok(res, rows);
+});
+
+const approveActionItemChange = wrap(async (req, res) => {
+  const result = await require('../services/actionItemChangeService').getActionItemChangeService().approve({ req, planId: req.params.id, itemId: req.params.itemId,
+    requestId: req.params.requestId, expectedRevision: req.body.expected_revision });
+  const actionPlan = await StrategicActionPlan.findByPk(req.params.id);
+  await refreshActionRepository(actionPlan.term_id, req, 'activity_change_approved').catch(error => console.warn('[ActivityReview] Repositorio pendiente:', error.message));
+  syncSinglePlanOfficialWorkbook(actionPlan.id).catch(error => console.warn('[ActivityReview] Excel pendiente:', error.message));
+  ensureActivityFoldersInDrive(result.item.id).catch(error => console.warn('[ActivityReview] Carpeta pendiente:', error.message));
+  ok(res, result, 'Cambio aprobado. La actividad oficial ya está actualizada para todos.');
 });
 
 const deleteActionItem = wrap(async (req, res) => {
@@ -4272,7 +4292,7 @@ module.exports = {
   applyInstitutionalTemplate, createInstitutionalPolicyFields, createFieldDefinition, updateFieldDefinition, deleteFieldDefinition, reorderFieldDefinitions, previewFieldSchema, confirmFieldSchema,
   downloadReferenceTemplate, referencePreview, referenceConfirm, leaderOptions, lookupMeetingParticipant, searchMeetingParticipants, termDependencies, downloadTermDependencyTemplate,
   termDependencyPreview, termDependencyConfirm, createTermDependency, deleteTermDependency, transferLeader, createTerm, updateTerm, deleteTerm,
-  listActionPlans, getMyActionPlans, getActionPlan, createActionPlan, updateActionPlan, updateStage1Timeline, deleteActionPlan, bulkDeleteActionPlans, bulkCreateActionPlans, addActionItem, reviewExecutionActionItem, downloadDynamicItemTemplate, previewDynamicItems, confirmDynamicItems, updateActionItem, deleteActionItem, replicateActionItem, searchActivitySuggestions,
+  listActionPlans, getMyActionPlans, getActionPlan, createActionPlan, updateActionPlan, updateStage1Timeline, deleteActionPlan, bulkDeleteActionPlans, bulkCreateActionPlans, addActionItem, reviewExecutionActionItem, downloadDynamicItemTemplate, previewDynamicItems, confirmDynamicItems, updateActionItem, listActionItemChanges, approveActionItemChange, deleteActionItem, replicateActionItem, searchActivitySuggestions,
   transitionActionPlan, sendActionPlanChatMessage, clearActionPlanChat, saveMonitoring, createMeeting, updateMeeting,
   improveMinuteText, generateMinuteSummary, createMinuteVersion, publishMinute, addProposal, resolveProposal,
   getPublicMinute, requestExternalOtp, signInternal, signExternal, registerUserSignature, downloadMinuteWord, downloadMinutePdf, validateMinute, finalizeMinute,

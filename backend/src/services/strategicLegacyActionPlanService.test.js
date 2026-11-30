@@ -80,6 +80,17 @@ test('three imports with changing IDs retain five activities, manual work, evide
     assert.equal(evidence[0].action_item_id, '100');
     assert.equal(budgets[0].action_item_id, '100');
     assert.equal(results[0].action_item_id, '100');
+    // Approved edits, including whitespace and intentionally blank dates, must
+    // not be normalized back to the historical workbook on the next refresh.
+    items[0].version = 2;
+    items[0].activity = source[0].actividad + ' ';
+    items[0].custom_values.activity = items[0].activity;
+    items[0].ends_on = null;
+    source[0].fecha_fin = '2026-12-31';
+    await reconcileLegacyActionPlans({ planCode: plan.code });
+    assert.equal(items[0].activity, source[0].actividad + ' ');
+    assert.equal(items[0].custom_values.activity, source[0].actividad + ' ');
+    assert.equal(items[0].ends_on, null);
     // An individual row repeated in the original workbook gets its own slot.
     source.push({ ...source[0], id: 999 });
     items.push(instance({ ...items[0].toJSON(), id: 'source-copy', code: 'LEGACY-999', deleted_at: new Date(),

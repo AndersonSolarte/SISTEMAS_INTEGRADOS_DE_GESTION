@@ -7,10 +7,18 @@ const kindOf = (value) => {
   return type.includes('logro') ? 'logro' : type.includes('impacto') ? 'impacto' : 'resultado';
 };
 
-const codedValues = (values, code) => {
+const codedValues = (values, code, { preserveWhitespace = false } = {}) => {
   const custom = { ...(values.custom_values || {}) };
   const codes = {};
-  const make = (text, kind) => description(text) ? `${indicatorCode(code, kind)} ${description(text)}` : text;
+  const make = (text, kind) => {
+    if (!description(text)) return text;
+    if (!preserveWhitespace) return `${indicatorCode(code, kind)} ${description(text)}`;
+    const raw = String(text ?? '');
+    const match = raw.match(/^(\s*)(?:[RLI]-)?20\d{2}-R\d+-\d+(\s+)([\s\S]*)$/i);
+    if (!match) return `${indicatorCode(code, kind)} ${raw}`;
+    const body = match[3].replace(/^(?:(?:[RLI]-)?20\d{2}-R\d+-\d+\s+)+/i, '');
+    return `${match[1]}${indicatorCode(code, kind)}${match[2]}${body}`;
+  };
   for (const [kind, field] of [['resultado', 'indicadorResultado'], ['logro', 'indicadorLogro'], ['impacto', 'indicadorImpacto']]) {
     if (description(custom[field])) {
       custom[field] = make(custom[field], kind);
@@ -75,7 +83,7 @@ const prepareItem = async (item, options) => {
     } else code = item._allocatedOfficialCode;
   } else if (previousValid && !options.officialCodeMigration) code = previousCode;
   if (!ACTIVITY_CODE.test(plain(code))) return;
-  const values = codedValues(item, code);
+  const values = codedValues(item, code, { preserveWhitespace: !item.isNewRecord });
   if ((item.isNewRecord && !item.custom_values?.legacy_plan_accion_id) || /^ACT-/i.test(previousCode || '')) {
     values.custom_values.application_created = true;
   }
