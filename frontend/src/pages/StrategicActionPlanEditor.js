@@ -22,6 +22,7 @@ import strategicPlanningService from '../services/strategicPlanningService';
 import InstitutionalPolicyActivityField from '../components/InstitutionalPolicyActivityField';
 import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, calculateIndicatorFulfillment, calculateOverallFulfillment, filterEvidencesByIndicator } from '../utils/actionPlanIndicators';
 import ActionPlanIndicatorFields, { resolveIndicatorValues } from '../components/ActionPlanIndicatorFields';
+import ActivityPreviousValue from '../components/ActivityPreviousValue';
 import logoFormatos from '../assets/logo_formatos.jpg';
 import RichTextEditor, { sanitizeRichHtml } from '../components/meetingMinute/RichTextEditor';
 import MeetingCalendarScheduler from '../components/meetingMinute/MeetingCalendarScheduler';
@@ -1663,6 +1664,21 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       }));
     }
   };
+  const reviewingProposal = user?.role === 'planeacion_efectividad' && editingProposalRevision > 0
+    ? activityChangeRequests.find(change => change.status === 'pending' && String(change.action_item_id) === String(editingItemId)) : null;
+  const previousIndicator = key => {
+    const changes = reviewingProposal?.changes || [];
+    const direct = changes.find(change => change.key === 'custom_values.' + key);
+    const base = reviewingProposal?.base_snapshot || {};
+    const original = resolveIndicatorValues({ ...base.custom_values, indicador: base.indicator, meta: base.target,
+      tipoIndicador: base.indicator_type === 'achievement' ? 'Logro' : base.indicator_type === 'impact' ? 'Impacto' : base.custom_values?.tipoIndicador });
+    return direct || changes.find(change => change.key === (key.startsWith('meta') ? 'target' : 'indicator') && original[key] === change.before);
+  };
+  const previousField = field => {
+    const key = isActivityField(field) ? 'activity' : isStartDateField(field) ? 'starts_on' : isEndDateField(field) ? 'ends_on'
+      : isCoResponsibleField(field) ? 'co_responsibles' : field.key;
+    return reviewingProposal?.changes?.find(change => change.key === key || change.key === 'custom_values.' + field.key);
+  };
   const renderConfiguredField = (field) => {
     if (field.validation_rules?.shared_catalog === 'institutional_policies') {
       return <InstitutionalPolicyActivityField key={field.id} field={field} values={item.custom_values || {}}
@@ -1673,6 +1689,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         <ActionPlanIndicatorFields
           key={field.id || field.key}
           field={field}
+          renderPrevious={reviewingProposal ? key => <ActivityPreviousValue change={previousIndicator(key)} /> : undefined}
           values={{
             ...(item.custom_values || {}),
             indicador: item.indicator,
@@ -1755,6 +1772,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 size="small"
                 required={field.required}
                 label={field.label || 'Responsable'}
+                inputProps={{ ...params.inputProps, spellCheck: true, lang: 'es-CO' }}
                 sx={{
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 2.5,
@@ -1882,6 +1900,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 size="small"
                 required={field.required}
                 label={field.label || 'Corresponsable(s)'}
+                inputProps={{ ...params.inputProps, spellCheck: true, lang: 'es-CO' }}
                 placeholder={selectedValues.length ? '' : 'Buscar por cédula, nombre, cargo o dependencia...'}
                 sx={{
                   '& .MuiOutlinedInput-root': {
@@ -2010,6 +2029,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 minRows={2}
                 maxRows={5}
                 label={field.label || 'Actividades'}
+                inputProps={{ ...params.inputProps, spellCheck: true, lang: 'es-CO' }}
                 placeholder="Escriba una palabra clave para buscar actividades..."
                 helperText={activitySuggestionError || 'Busca en todas las dependencias y vigencias. La actividad seleccionada se registra en este plan.'}
                 error={Boolean(activitySuggestionError)}
@@ -2503,8 +2523,22 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       });
 
       const changePayload = editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) ? activityChangeEditPayload(payload, initialEditingItem, item) : payload;
-      const savedResponse = editingItemId ? await strategicPlanningService.updateItem(planId, editingItemId, changePayload) : await strategicPlanningService.addItem(planId, payload);
-      const awaitingApproval = savedResponse.data?.pending_approval === true;
+      const unchangedProposal = user?.role === 'planeacion_efectividad' && editingProposalRevision > 0 && !Object.keys(changePayload).some(key => !['code', 'expected_proposal_revision', 'expected_item_version', 'justification'].includes(key));
+      const pendingProposal = unchangedProposal && activityChangeRequests.find(change => change.status === 'pending' && String(change.action_item_id) === String(editingItemId));
+      const savedResponse = pendingProposal
+        ? { data: { pending_approval: true, request: { ...pendingProposal, revision: editingProposalRevision }, email_delivery: { success: true } } }
+        : editingItemId ? await strategicPlanningService.updateItem(planId, editingItemId, changePayload) : await strategicPlanningService.addItem(planId, payload);
+      let awaitingApproval = savedResponse.data?.pending_approval === true;
+      if (awaitingApproval && user?.role === 'planeacion_efectividad') {
+        const proposal = savedResponse.data.request;
+        try {
+          const approved = await strategicPlanningService.approveItemChange(planId, editingItemId, proposal.id, proposal.revision);
+          awaitingApproval = false;
+          if (!approved.data?.email_delivery?.success) enqueueSnackbar('La actividad se publicó; no se confirmó el correo de evidencia.', { variant: 'warning' });
+        } catch (approvalError) {
+          enqueueSnackbar(approvalError.response?.data?.message || 'La propuesta quedó guardada, pero no pudo aprobarse. Revísela y apruebe de nuevo.', { variant: 'warning' });
+        }
+      }
       if (awaitingApproval && !savedResponse.data?.email_delivery?.success) enqueueSnackbar('La propuesta quedó guardada; no se confirmó el correo de evidencia.', { variant: 'warning' });
       const wasEditing = Boolean(editingItemId);
       setItem(getInitialItem()); setEditingItemId(null);
@@ -2524,8 +2558,19 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     finally { setSaving(false); }
   };
 
-  const editItem = (row, proposal = null) => {
-    const pending = proposal || activityChangeRequests.find(change => change.status === 'pending' && String(change.action_item_id) === String(row.id) && String(change.action_plan_id) === String(detail?.id));
+  const editItem = async (row, proposal = null) => {
+    let requests = activityChangeRequests;
+    if (!proposal && ['administrador', 'planeacion_efectividad'].includes(user?.role)) {
+      try {
+        const response = await strategicPlanningService.listItemChanges(detail.id);
+        requests = response.data || [];
+        setActivityChangeRequests(requests);
+      } catch (error) {
+        enqueueSnackbar('No se pudo cargar la última retroalimentación. Intente abrir la actividad nuevamente.', { variant: 'error' });
+        return;
+      }
+    }
+    const pending = proposal || requests.find(change => change.status === 'pending' && String(change.action_item_id) === String(row.id) && String(change.action_plan_id) === String(detail?.id));
     setEditingProposalRevision(pending?.revision || 0);
     setEditingItemVersion(row.version);
     if (pending) row = { ...row, ...pending.proposed_snapshot, custom_values: { ...row.custom_values, ...pending.proposed_snapshot.custom_values } };
@@ -3838,14 +3883,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   };
 
   const renderActivityCaptureForm = () => (
-                <Paper id="activity-capture-form" variant="outlined" sx={{ borderRadius: 4, p: { xs: 1.75, sm: 2.25, md: 2.5 }, bgcolor: '#ffffff', borderColor: editingItemId ? '#8eb5dc' : '#e2e4ee', boxShadow: '0 10px 30px rgba(75,83,125,.065)', scrollMarginTop: 20 }}>
+                <Paper id="activity-capture-form" variant="outlined" sx={{ borderRadius: 4, p: { xs: 1.75, sm: 2.25, md: 2.5 }, bgcolor: '#ffffff', borderColor: editingItemId ? '#8eb5dc' : '#e2e4ee', boxShadow: '0 10px 30px rgba(75,83,125,.065)', scrollMarginTop: 140 }}>
                   <Stack direction="row" spacing={1.25} alignItems="center" mb={2}>
                     <Box sx={{ width: 34, height: 34, borderRadius: 2.5, bgcolor: '#e6f1ff', color: '#5688c7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: 14 }}>
                       1
                     </Box>
-                    <Typography variant="h6" fontWeight={900} color="#303a53" sx={{ fontSize: 17, lineHeight: 1.2 }}>{editingItemId ? 'Editar actividad' : 'Registrar una actividad'}</Typography>
+                    <Typography variant="h6" fontWeight={900} color="#303a53" sx={{ fontSize: 17, lineHeight: 1.2 }}>{editingItemId ? editingProposalRevision > 0 ? 'Modificar propuesta nuevamente' : 'Editar actividad' : 'Registrar una actividad'}</Typography>
                   </Stack>
-                  {editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) && <Alert severity="info" sx={{ mb: 2 }}>Está editando una propuesta. Guardar no modifica la actividad del líder; solo Planeación y Efectividad puede aprobar la versión definitiva.</Alert>}
+                  {editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) && <Alert severity="info" sx={{ mb: 2 }}>{user?.role === 'planeacion_efectividad' ? 'Revise los campos y pulse Guardar y aprobar: la versión definitiva se publicará para todos.' : 'Está editando una propuesta. Guardar no modifica la actividad del líder; solo Planeación y Efectividad puede aprobar la versión definitiva.'}</Alert>}
                   {editingItemId && user?.role === 'planeacion_efectividad' && activityChangeRequests.some(change => change.status === 'pending' && String(change.action_item_id) === String(editingItemId) && Number(change.base_version) !== Number(editingItemVersion)) && <Alert severity="warning" sx={{ mb: 2 }}>La versión oficial cambió. Revise los campos vigentes y guarde la propuesta nuevamente antes de aprobar.</Alert>}
                   <Stack spacing={{ xs: 2, sm: 2.5 }} sx={{ minWidth: 0 }}>
                     {activityFields.reduce((rows, field) => {
@@ -3876,6 +3921,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             '& .MuiFormControl-root': { minWidth: 0, width: '100%' },
                             '& .MuiFormHelperText-root': { overflowWrap: 'anywhere' }
                           }}>
+                            {!isIndicatorBlockField(field) && <ActivityPreviousValue change={previousField(field)} />}
                             {renderConfiguredField(field)}
                           </Box>
                         ))}
@@ -3900,7 +3946,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         '&:hover': { background: 'linear-gradient(135deg,#1f56d2,#4939d3)' }
                       }}
                     >
-                      {saving ? 'Guardando registro…' : editingItemId ? (user?.role === 'administrador' || editingProposalRevision > 0 ? 'Guardar propuesta para revisión' : 'Guardar cambios') : 'Crear actividad'}
+                      {saving ? 'Guardando registro…' : editingItemId ? (editingProposalRevision > 0 && user?.role === 'planeacion_efectividad' ? 'Guardar y aprobar versión definitiva' : user?.role === 'administrador' || editingProposalRevision > 0 ? 'Guardar propuesta para revisión' : 'Guardar cambios') : 'Crear actividad'}
                     </Button>
                     {editingItemId && <Button variant="text" onClick={() => { setEditingItemId(null); setItem(getInitialItem()); }} sx={{ ml: { sm: 1 }, mt: { xs: 1, sm: 0 }, textTransform: 'none', fontWeight: 850 }}>Cancelar edición</Button>}
                   </Stack>
@@ -3910,6 +3956,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   return (
     <Dialog
       open={open}
+      lang="es-CO"
+      spellCheck={true}
       onClose={onClose}
       fullScreen
       sx={{
@@ -9156,7 +9204,11 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           <ListItemIcon sx={{ minWidth: 32, color: '#2563eb' }}>
             <Edit fontSize="small" />
           </ListItemIcon>
-          <ListItemText primary="Editar actividad" primaryTypographyProps={{ fontSize: 13.5, fontWeight: 700 }} />
+          <ListItemText
+            primary={activityChangeRequests.some(change => change.status === 'pending' && String(change.action_plan_id) === String(detail?.id) && String(change.action_item_id) === String(activeMenuRow?.id)) ? 'Modificar propuesta nuevamente' : 'Editar actividad'}
+            secondary={activityChangeRequests.some(change => change.status === 'pending' && String(change.action_plan_id) === String(detail?.id) && String(change.action_item_id) === String(activeMenuRow?.id)) ? 'Ya tiene retroalimentación pendiente de revisión' : undefined}
+            primaryTypographyProps={{ fontSize: 13.5, fontWeight: 700 }}
+            secondaryTypographyProps={{ fontSize: 11.5 }} />
         </MenuItem>
 
         <MenuItem

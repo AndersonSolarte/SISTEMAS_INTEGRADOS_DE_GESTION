@@ -1,4 +1,5 @@
 import ActionPlanLeaderSelect from '../components/ActionPlanLeaderSelect';
+import PendingActivityChangesBadge from '../components/PendingActivityChangesBadge';
 import { actionPlanLeader, applySavedPlanLeader } from '../utils/actionPlanLeader';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { filterActionPlanUnits } from '../utils/actionPlanSearch';
@@ -2985,7 +2986,10 @@ export default function StrategicPlanningPlatform({ onBack }) {
                             </Tooltip>
                           </>
                         )}
-                        <Chip size="small" color={actionPlan ? (ACTION_PLAN_STATUS_INFO[actionPlan.status]?.color || 'success') : 'default'} variant={actionPlan ? 'filled' : 'outlined'} label={actionPlan ? (ACTION_PLAN_STATUS_INFO[actionPlan.status]?.label || 'Plan creado') : 'Pendiente'} sx={{ fontWeight: 850 }} />
+                        <Stack alignItems="flex-end">
+                          <Chip size="small" color={actionPlan ? (ACTION_PLAN_STATUS_INFO[actionPlan.status]?.color || 'success') : 'default'} variant={actionPlan ? 'filled' : 'outlined'} label={actionPlan ? (ACTION_PLAN_STATUS_INFO[actionPlan.status]?.label || 'Plan creado') : 'Pendiente'} sx={{ fontWeight: 850 }} />
+                          <PendingActivityChangesBadge count={actionPlan?.pending_activity_changes} />
+                        </Stack>
                       </Stack>
                     </Stack>
                     <Typography fontWeight={950} mt={1.2} lineHeight={1.3}>{unit.name}</Typography><Typography variant="caption" color="text.secondary">{unit.code}</Typography>
@@ -3060,6 +3064,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
                           </TableCell>
                           <TableCell sx={{ py: 1.25, verticalAlign: 'middle' }}>
                             <Chip size="small" color={statusMeta.color} label={statusMeta.label} sx={{ fontWeight: 850, fontSize: 11 }} />
+                            <PendingActivityChangesBadge count={actionPlan?.pending_activity_changes} />
                           </TableCell>
                           <TableCell align="center" sx={{ py: 1.25, verticalAlign: 'middle' }}>
                             <Typography fontWeight={900} fontSize={13} color={actionPlan?.items?.length ? 'primary.main' : 'text.secondary'}>{actionPlan?.items?.length || 0}</Typography>

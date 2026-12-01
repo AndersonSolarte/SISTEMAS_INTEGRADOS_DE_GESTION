@@ -40,7 +40,7 @@ export const resolveIndicatorValues = (values = {}) => {
   return { ...indicators, ...targets, ...activeFlags };
 };
 
-export default function ActionPlanIndicatorFields({ field, values = {}, onChange, disabled = false }) {
+export default function ActionPlanIndicatorFields({ field, values = {}, onChange, disabled = false, renderPrevious }) {
   const currentValues = resolveIndicatorValues(values);
   const [anchor, setAnchor] = useState(null);
 
@@ -158,8 +158,11 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
                 {k.short}
               </Typography>
             </Stack>
+            <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}>
+            {renderPrevious?.(k.field)}
             <TextField
               label={`Indicador de ${k.key}`}
+              inputProps={{ spellCheck: true, lang: 'es-CO' }}
               placeholder={`Redactar indicador de ${k.key}...`}
               fullWidth
               size="small"
@@ -174,8 +177,12 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
               onChange={(e) => handleUpdate({ [k.field]: e.target.value })}
               sx={{ ...inputStyle, gridColumn: { xs: '1 / -1', sm: 'auto' } }}
             />
+            </Box>
+            <Box sx={{ gridColumn: { xs: '1', sm: 'auto' }, minWidth: 0 }}>
+            {renderPrevious?.(k.target)}
             <TextField
               label={`Meta de ${k.key}`}
+              inputProps={{ spellCheck: true, lang: 'es-CO' }}
               placeholder={`Redactar meta de ${k.key}...`}
               fullWidth
               size="small"
@@ -190,6 +197,7 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
               onChange={(e) => handleUpdate({ [k.target]: e.target.value })}
               sx={{ ...inputStyle, gridColumn: { xs: '1', sm: 'auto' } }}
             />
+            </Box>
             <Tooltip title={`Quitar indicador de ${k.key}`}>
               <span>
                 <IconButton

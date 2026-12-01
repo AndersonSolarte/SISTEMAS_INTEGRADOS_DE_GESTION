@@ -30,7 +30,7 @@ test('PostgreSQL local: repeated admin/planning proposals stay unpublished until
     const emails = [];
     let recipientsEnabled = true;
     const service = createActionItemChangeService({ models: { ...models,
-      User: { findAll: options => recipientsEnabled ? User.findAll({ ...options, where: { ...options.where, id: users.planning.id } }) : [] },
+      User: { findByPk: User.findByPk.bind(User), findAll: options => recipientsEnabled ? User.findAll({ ...options, where: { ...options.where, id: users.planning.id } }) : [] },
       StrategicActionItemChange: { findOne: Change.findOne.bind(Change), findByPk: Change.findByPk.bind(Change), create: Change.create.bind(Change), findAll: options => Change.findAll({ ...options, transaction: outer }) } },
       sequelize: { transaction: work => sequelize.transaction({ transaction: outer }, work) }, prepare: domain.prepareActionItemValues,
       save: domain.saveActionItem, audit: domain.audit, sendMail: async mail => { emails.push(mail); return { success: true }; }, render: data => data.introHtml + data.bodyHtml, escape: value => String(value ?? '').replace(/</g, '&lt;') });
@@ -81,7 +81,12 @@ test('PostgreSQL local: repeated admin/planning proposals stay unpublished until
     assert.equal(final.custom_values.official_observations.S1, 'New evidence while reviewing');
     assert.equal(await Version.count({ where: { action_item_id: item.id }, transaction: outer }), 1);
     assert.equal(approved.request.history.length, 4);
-    assert.equal(emails.length, 4);
+    assert.equal(emails.length, 5);
+    assert.equal(emails[4].to, users.admin.email);
+    assert.ok(!emails[4].cc && !emails[4].bcc);
+    assert.ok(emails[4].text.includes('aprobó su propuesta'));
+    assert.ok(emails[4].text.includes(final.activity));
+    assert.ok(emails[4].text.includes(plan.code) && emails[4].text.includes('2026'));
     assert.equal(await Notification.count({ where: { action_plan_id: plan.id, user_id: users.leader.id }, transaction: outer }), 1);
     await assert.rejects(service.approve({ req: req('planning'), planId: plan.id, itemId: item.id, requestId: first.request.id, expectedRevision: 3 }), { statusCode: 409 });
     const next = await service.submit({ req: req('admin'), planId: plan.id, itemId: item.id, payload: { activity: 'Next cycle ' + token, expected_proposal_revision: 0, expected_item_version: 2 } });
@@ -119,6 +124,30 @@ test('PostgreSQL local: repeated admin/planning proposals stay unpublished until
     const preciseFinal = await Item.findByPk(item.id, { transaction: outer });
     assert.equal(preciseFinal.activity, preciseBase.activity + ', ');
     assert.equal(preciseFinal.indicator, rawIndicator);
+    const confirmation = emails.at(-1);
+    assert.equal(confirmation.to, users.admin.email);
+    assert.ok(confirmation.text.includes('Se tuvieron en cuenta sus observaciones'));
+    assert.ok(confirmation.text.includes(preciseFinal.activity));
+    assert.ok(confirmation.text.includes(rawIndicator));
+    assert.ok(!emails.some(mail => mail.to === users.leader.email), 'Proposal confirmations must never be copied to the plan leader');
+    // The same unit in a new year has an independent plan, activity and review.
+    const [nextTerm] = await Term.findOrCreate({ where: { strategic_plan_id: term.strategic_plan_id, year: 2027 },
+      defaults: { name: 'Vigencia 2027', starts_on: '2027-01-01', ends_on: '2027-12-31' }, transaction: outer });
+    const otherPlan = await Plan.create({ term_id: nextTerm.id, catalog_item_id: unit.id, code: 'TEST-NEXT-' + token, title: 'Next year review fixture', created_by: users.admin.id }, { transaction: outer });
+    const otherItem = await Item.create({ action_plan_id: otherPlan.id, code: 'ACT-001', activity: preciseFinal.activity, created_by: users.admin.id }, { transaction: outer });
+    const independent = await service.submit({ req: req('admin'), planId: otherPlan.id, itemId: otherItem.id,
+      payload: { activity: 'Independent next-year proposal ' + token, expected_item_version: 1, expected_proposal_revision: 0 } });
+    assert.equal(independent.request.action_plan_id, otherPlan.id);
+    assert.equal(independent.request.action_item_id, otherItem.id);
+    assert.ok(independent.item.code.startsWith('2027-'));
+    assert.ok(!(await service.list({ actor: req('planning').user, planId: plan.id })).some(row => row.id === independent.request.id));
+    assert.deepEqual((await service.list({ actor: req('planning').user, planId: otherPlan.id })).map(row => row.id), [independent.request.id]);
+    await assert.rejects(service.submit({ req: req('admin'), planId: plan.id, itemId: otherItem.id, payload: { activity: 'Wrong plan' } }), { statusCode: 404 });
+    await assert.rejects(service.approve({ req: req('planning'), planId: otherPlan.id, itemId: otherItem.id, requestId: first.request.id, expectedRevision: 3 }), { statusCode: 404 });
+    await service.approve({ req: req('planning'), planId: otherPlan.id, itemId: otherItem.id, requestId: independent.request.id, expectedRevision: 1 });
+    assert.equal((await Item.findByPk(item.id, { transaction: outer })).activity, preciseFinal.activity);
+    const otherNotices = await Notification.findAll({ where: { action_plan_id: otherPlan.id }, transaction: outer });
+    assert.ok(otherNotices.length && otherNotices.every(notice => notice.metadata.year === 2027));
   } finally {
     await outer.rollback();
     if (createdPlanId) assert.equal(await Plan.count({ where: { id: createdPlanId } }), 0, 'Fixtures must be rolled back');

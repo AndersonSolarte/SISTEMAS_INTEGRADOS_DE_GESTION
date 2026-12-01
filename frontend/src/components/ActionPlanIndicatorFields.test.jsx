@@ -2,6 +2,20 @@ import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ActionPlanIndicatorFields, { resolveIndicatorValues } from './ActionPlanIndicatorFields';
+import ActivityPreviousValue from './ActivityPreviousValue';
+
+test('previous indicator and target appear directly above their editable inputs', () => {
+  render(<ActionPlanIndicatorFields values={{ indicadorResultado: 'Nuevo indicador', metaResultado: '20' }}
+    renderPrevious={key => <ActivityPreviousValue change={key === 'indicadorResultado' ? { before: 'Anterior indicador' } : key === 'metaResultado' ? { before: '10' } : null} />} />);
+  const indicator = screen.getByRole('textbox', { name: 'Indicador de resultado' });
+  const target = screen.getByRole('textbox', { name: 'Meta de resultado' });
+  expect(indicator).toHaveValue('Nuevo indicador');
+  expect(target).toHaveValue('20');
+  expect(indicator).not.toBeDisabled();
+  expect(screen.getByText('Anterior indicador').compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('10').compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByText('Anterior')).toHaveLength(2);
+});
 
 function Form({ initial = {} }) {
   const [values, setValues] = useState({

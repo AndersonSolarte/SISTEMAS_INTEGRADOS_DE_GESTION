@@ -58,6 +58,7 @@ export default function InstitutionalPolicyActivityField({ field, values, onChan
         onChange(changes);
       }}
       renderInput={(params) => <TextField {...params} size="small" required={field.required} label={field.label}
+        inputProps={{ ...params.inputProps, spellCheck: true, lang: 'es-CO' }}
         helperText={lines ? 'Seleccione o escriba una línea y pulse Enter.' : 'Seleccione o escriba una política.'} />} />
     {error && <Alert severity="warning">No se pudo cargar el catálogo. Puede escribir el valor.</Alert>}
   </Box>;

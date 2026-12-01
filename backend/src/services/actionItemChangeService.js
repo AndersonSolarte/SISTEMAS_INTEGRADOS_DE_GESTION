@@ -92,6 +92,31 @@ function createActionItemChangeService({ models, sequelize, prepare, save, audit
     return { pending_approval: true, request: result.request, item: result.item, email_delivery: await email(result) };
   }
 
+  async function emailProposer(result) {
+    const { request, plan, item, year } = result;
+    const deliveries = [];
+    for (const recipient of result.proposers) {
+      const lastProposal = [...request.history].reverse().find(event => event.action === 'saved' && String(event.actor_id) === String(recipient.id));
+      const finalSnapshot = policy.snapshot(item);
+      const adjusted = policy.reportableChanges(policy.differences(lastProposal?.snapshot || request.proposed_snapshot, finalSnapshot, plan.metadata?.form_schema?.fields));
+      const fields = new Map([...policy.reportableChanges(request.changes), ...adjusted].map(change => [change.key, change]));
+      const message = adjusted.length
+        ? 'Se tuvieron en cuenta sus observaciones. Planeación y Efectividad realizó ajustes y aprobó la siguiente versión definitiva.'
+        : 'Planeación y Efectividad aprobó su propuesta. La actividad quedó actualizada con los siguientes valores definitivos.';
+      const heading = `Plan ${plan.code} · Vigencia ${year} · Actividad ${item.code}`;
+      const values = [...fields.values()];
+      try {
+        const delivery = await sendMail({ to: recipient.email, replyTo: PLANNING_CHAT_MAILBOX,
+          subject: `[Propuesta resuelta ${request.id}] ${plan.code} · ${item.code}`,
+          text: `${heading}\n${message}\n\n${values.map(change => `${change.label}: ${display(change.after)}`).join('\n\n') || 'La actividad conserva los valores oficiales.'}`,
+          html: render({ title: 'Su propuesta fue revisada y aprobada', introHtml: `<p>${escape(heading)}</p><p>${escape(message)}</p>`,
+            bodyHtml: values.length ? `<table style="width:100%;border-collapse:collapse"><thead><tr><th>Campo</th><th>Valor definitivo</th></tr></thead><tbody>${values.map(change => `<tr><th style="padding:10px;text-align:left">${escape(change.label)}</th><td style="padding:10px;white-space:pre-wrap">${escape(display(change.after))}</td></tr>`).join('')}</tbody></table>` : '<p>La actividad conserva los valores oficiales.</p>' }) });
+        deliveries.push({ success: delivery?.success === true, suppressed: delivery?.suppressed === true });
+      } catch (error) { console.warn('[ActivityReview] Correo al proponente pendiente:', error.message); deliveries.push({ success: false }); }
+    }
+    return { success: deliveries.every(delivery => delivery.success), count: deliveries.length };
+  }
+
   async function approve({ req, planId, itemId, requestId, expectedRevision }) {
     policy.assertReviewer(req.user);
     const result = await sequelize.transaction(async transaction => {
@@ -106,9 +131,18 @@ function createActionItemChangeService({ models, sequelize, prepare, save, audit
         history: [...request.history, { action: 'approved', revision: request.revision, actor_id: req.user.id, actor_name: req.user.nombre || req.user.username, created_at: new Date().toISOString(), snapshot: request.proposed_snapshot, changes: request.changes }] }, { transaction });
       await audit(req, 'action_item.change_approved', 'action_item_change', request.id, previous, plain(request), 'Aprobación definitiva', transaction);
       const notice = await notify(req, request, plan, updated, year, transaction, true);
-      return { request: plain(request), plan: plain(plan), item: plain(updated), year, notice, origin: req.get?.('origin') };
+      const proposerIds = [...new Set([request.created_by, ...request.history.filter(event => event.actor_role === 'administrador').map(event => event.actor_id)])];
+      const proposers = [];
+      for (const id of proposerIds) {
+        const user = await User.findByPk(id, { attributes: ['id', 'email', 'role', 'estado'], transaction });
+        if (user?.role === 'administrador' && user.estado === 'activo' && user.email) proposers.push({ id: user.id, email: user.email });
+      }
+      return { request: plain(request), plan: plain(plan), item: plain(updated), year, notice, proposers, origin: req.get?.('origin') };
     });
-    return { pending_approval: false, request: result.request, item: result.item, email_delivery: await email(result) };
+    const planningDelivery = await email(result);
+    const proposerDelivery = await emailProposer(result);
+    return { pending_approval: false, request: result.request, item: result.item,
+      email_delivery: { ...planningDelivery, success: planningDelivery.success && proposerDelivery.success }, proposer_email_delivery: proposerDelivery };
   }
 
   async function list({ actor, planId }) {

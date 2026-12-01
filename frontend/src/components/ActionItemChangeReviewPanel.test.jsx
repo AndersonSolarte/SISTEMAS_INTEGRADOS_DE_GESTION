@@ -32,6 +32,17 @@ test('planning approves precisely the reviewed revision and refreshes the offici
   await waitFor(() => expect(api.approveItemChange).toHaveBeenCalledWith('plan', 'item', 'request', 3));
   await waitFor(() => expect(refreshed).toHaveBeenCalled());
 });
+
+test('planning lists pending activities without a separate comparison list', async () => {
+  api.listItemChanges.mockResolvedValue({ data: [request, { ...request, id: 'second', action_item_id: 'other', base_snapshot: { code: '2026-R74-002' }, changes: [{ key: 'target', label: 'Meta', before: '10', after: '20' }] }] });
+  render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} />);
+  expect(await screen.findByText('2 pendientes')).toBeTruthy();
+  expect(screen.queryByText('Texto anterior oficial')).toBeNull();
+  expect(screen.queryByText('Texto nuevo propuesto')).toBeNull();
+  expect(screen.queryByText('Anterior')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Modificar propuesta' })).toHaveLength(2);
+  expect(screen.queryByText(/Trazabilidad completa/)).toBeNull();
+});
 test('approval stays disabled while an activity form is being edited', async () => {
   render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} editingItemId="item" />);
   expect(await screen.findByRole('button', { name: 'Aprobar versión definitiva' })).toBeDisabled();
@@ -54,9 +65,39 @@ test('modifying a proposal opens the editable original form inside its own revie
 });
 test('the form does not display approval histories or old values', async () => {
   api.listItemChanges.mockResolvedValue({ data: [{ ...request, status: 'approved', approved_at: '2026-11-30T14:00:00Z' }] });
-  render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} />);
-  expect(await screen.findByText('No hay propuestas pendientes.')).toBeTruthy();
+  const loaded = jest.fn();
+  const { container } = render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} onRequestsChange={loaded} />);
+  await waitFor(() => expect(loaded).toHaveBeenCalled());
+  expect(container).toBeEmptyDOMElement();
   expect(screen.queryByText(/Historial de aprobaciones/)).toBeNull();
   expect(screen.queryByText('Texto anterior oficial')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Aprobar versión definitiva' })).toBeNull();
+});
+
+test('empty review panel stays hidden and appears when a pending proposal arrives', async () => {
+  api.listItemChanges.mockResolvedValueOnce({ data: [] });
+  const loaded = jest.fn();
+  const props = { planId: 'plan', user: { role: 'planeacion_efectividad' }, onRequestsChange: loaded };
+  const { container, rerender } = render(<ActionItemChangeReviewPanel {...props} refreshKey={1} />);
+  await waitFor(() => expect(loaded).toHaveBeenCalledWith([]));
+  expect(container).toBeEmptyDOMElement();
+  rerender(<ActionItemChangeReviewPanel {...props} refreshKey={2} />);
+  expect(await screen.findByText('1 pendientes')).toBeTruthy();
+});
+
+test('a failed request can be retried without changing or approving activities', async () => {
+  api.listItemChanges.mockRejectedValueOnce(new Error('Network Error'));
+  render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
+  expect(await screen.findByText('1 pendientes')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(api.approveItemChange).not.toHaveBeenCalled();
+});
+
+test('a different plan never displays pending reviews retained from the previous plan', async () => {
+  const { rerender } = render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'administrador' }} />);
+  await screen.findByText('1 pendientes');
+  api.listItemChanges.mockImplementationOnce(() => new Promise(() => {}));
+  rerender(<ActionItemChangeReviewPanel planId="other-plan" user={{ role: 'administrador' }} />);
+  expect(screen.queryByText('1 pendientes')).toBeNull();
 });

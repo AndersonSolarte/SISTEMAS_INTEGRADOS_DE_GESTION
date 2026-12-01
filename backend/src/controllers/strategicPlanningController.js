@@ -899,7 +899,7 @@ const listActionPlans = wrap(async (req, res) => {
   const includeItems = req.query.includeItems === 'true';
   const reconcileLegacy = req.query.reconcileLegacy === 'true';
   const plans = await findActionPlans({ ...req.query, includeItems, reconcileLegacy });
-  ok(res, plans);
+  ok(res, await require('../services/actionItemPendingCounts').attachPendingChangeCounts(plans, req.user, require('../models').StrategicActionItemChange));
 });
 
 const getActionPlan = wrap(async (req, res) => {
