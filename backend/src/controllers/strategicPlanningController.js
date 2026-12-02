@@ -39,7 +39,7 @@ const { captureActionPlanSchema } = require('../services/strategicActionPlanSche
 const { improveStrategicMinuteText, generateStrategicMinuteSummary } = require('../services/strategicMinuteWritingService');
 const { validateAdministrativeActDate } = require('../services/strategicPlanDateValidationService');
 const { syncActionPlanRepositoryTerm, syncSinglePlanOfficialWorkbook, buildOfficialWorkbook, findCoResponsibleActivitiesForPlan } = require('../services/actionPlanRepositoryDriveService');
-const { getPlanStatistics } = require('../services/strategicPlanningStatsService');
+const { getPlanStatistics, invalidateStatsCache } = require('../services/strategicPlanningStatsService');
 const { PRIVACY_POLICY_NOTICE, PRIVACY_POLICY_URL, PRIVACY_POLICY_VERSION } = require('../constants/privacyPolicy');
 
 const PLANNING_DEPARTMENT_NAME = 'Dirección de Planeación y Aseguramiento de la Calidad';
@@ -2297,7 +2297,7 @@ const saveMonitoring = wrap(async (req, res) => {
   const item = await StrategicActionItem.findByPk(req.params.itemId);
   const period = await StrategicMonitoringPeriod.findByPk(req.params.periodId);
   if (!item || !period) throw Object.assign(new Error('Actividad o periodo no encontrado.'), { statusCode: 404 });
-  const result = await upsertMonitoring({ req, actionItem: item, periodId: period.id, payload: req.body });
+  const result = await upsertMonitoring({ req, actionItem: item, periodId: period.id, period, payload: req.body });
   const linkedPlans = item.custom_values?.pm_plan_id
     ? [await PlanMejoramiento.findByPk(item.custom_values.pm_plan_id)]
     : await PlanMejoramiento.findAll();
@@ -2313,6 +2313,7 @@ const saveMonitoring = wrap(async (req, res) => {
     }
   }
   await refreshActionRepository(period.term_id, req, 'monitoring_updated');
+  invalidateStatsCache();
   ok(res, result, 'Seguimiento guardado.');
 });
 
@@ -3739,18 +3740,22 @@ const syncPlanDriveExcel = wrap(async (req, res) => {
 });
 
 const analytics = wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const plans = await findActionPlans({ ...req.query, includeItems: true }); const planIds = plans.map((p) => p.id); const items = plans.flatMap((p) => p.items || []);
   const budget = planIds.length ? await StrategicBudgetMovement.findAll({ include: [{ model: StrategicActionItem, as: 'actionItem', required: false }], where: req.query.termId ? { term_id: req.query.termId } : {} }).catch(() => []) : [];
   const evidences = items.length ? await StrategicEvidence.findAll({ where: { action_item_id: { [Op.in]: items.map((i) => i.id) }, deleted_at: null } }) : [];
-  ok(res, { plans: plans.length, activities: items.length, physical_progress: items.length ? items.reduce((s, i) => s + Number(i.current_progress || 0), 0) / items.length : 0, evidence: { total: evidences.length, pending: evidences.filter((e) => e.sync_status !== 'synced').length }, budget: budget.reduce((acc, row) => ({ ...acc, [row.movement_type]: Number(acc[row.movement_type] || 0) + Number(row.amount || 0) }), {}) });
+  const cappedProgressSum = items.reduce((s, i) => s + Math.min(100, Math.max(0, Number(i.current_progress || 0))), 0);
+  ok(res, { plans: plans.length, activities: items.length, physical_progress: items.length ? Number((cappedProgressSum / items.length).toFixed(2)) : 0, evidence: { total: evidences.length, pending: evidences.filter((e) => e.sync_status !== 'synced').length }, budget: budget.reduce((acc, row) => ({ ...acc, [row.movement_type]: Number(acc[row.movement_type] || 0) + Number(row.amount || 0) }), {}) });
 });
 
 const getPedLiveStatistics = wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const data = await getPlanStatistics({
     planId: req.query.planId || null,
     termId: req.query.termId || null,
     year: req.query.year || null,
-    catalogItemId: req.query.catalogItemId || null
+    catalogItemId: req.query.catalogItemId || null,
+    forceRefresh: req.query.forceRefresh === 'true' || req.query.forceRefresh === '1'
   });
   ok(res, data);
 });

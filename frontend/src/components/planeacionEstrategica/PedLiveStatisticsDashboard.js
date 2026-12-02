@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Autocomplete,
@@ -6,6 +6,7 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Collapse,
   Fade,
   IconButton,
   InputAdornment,
@@ -34,16 +35,21 @@ import {
   CorporateFare as CorporateFareIcon,
   Dashboard as DashboardIcon,
   Download as DownloadIcon,
+  EventNote as EventNoteIcon,
   FilterAltOff as FilterAltOffIcon,
   Flag as FlagIcon,
   HourglassBottom as HourglassBottomIcon,
   Insights as InsightsIcon,
+  KeyboardArrowDown as KeyboardArrowDownIcon,
   ListAlt as ListAltIcon,
   Refresh as RefreshIcon,
   Search as SearchIcon,
   ShowChart as ShowChartIcon,
   Storage as StorageIcon,
-  TrendingUp as TrendingUpIcon
+  TrendingUp as TrendingUpIcon,
+  UnfoldLess as UnfoldLessIcon,
+  UnfoldMore as UnfoldMoreIcon,
+  WarningAmber as WarningAmberIcon
 } from '@mui/icons-material';
 import {
   Bar,
@@ -60,6 +66,7 @@ import XLSXStyle from 'xlsx-js-style';
 import { useSnackbar } from 'notistack';
 import strategicPlanningService from '../../services/strategicPlanningService';
 import PedDataReferenceTables from './PedDataReferenceTables';
+import { getActionPlanProgressTone } from '../../utils/actionPlanTrafficLight';
 
 const PED_YEAR_WEIGHT = 14.28;
 
@@ -73,6 +80,7 @@ const STRUCTURE_CARDS = [
 const STATUS_CARDS = [
   { key: 'pendientes', label: 'Sin Iniciar', color: '#ef4444', gradient: 'linear-gradient(135deg,#ef4444,#f87171)', shadow: 'rgba(239,68,68,.24)', icon: <CancelIcon sx={{ color: 'white', fontSize: 28 }} /> },
   { key: 'enProceso', label: 'En Ejecución', color: '#f59e0b', gradient: 'linear-gradient(135deg,#f59e0b,#fbbf24)', shadow: 'rgba(245,158,11,.24)', icon: <HourglassBottomIcon sx={{ color: 'white', fontSize: 28 }} /> },
+  { key: 'finalizadasConNovedad', label: 'Finalizada con novedad', color: '#ea580c', gradient: 'linear-gradient(135deg,#ea580c,#f97316)', shadow: 'rgba(234,88,12,.24)', icon: <WarningAmberIcon sx={{ color: 'white', fontSize: 28 }} /> },
   { key: 'cumplidos', label: 'Completados', color: '#10b981', gradient: 'linear-gradient(135deg,#10b981,#34d399)', shadow: 'rgba(16,185,129,.24)', icon: <CheckCircleIcon sx={{ color: 'white', fontSize: 28 }} /> },
   { key: 'ejecucionGeneral', label: 'Ejecución General PED', color: '#ec4899', gradient: 'linear-gradient(135deg,#ec4899,#f97316)', shadow: 'rgba(236,72,153,.24)', suffix: '%', icon: <TrendingUpIcon sx={{ color: 'white', fontSize: 28 }} /> }
 ];
@@ -81,11 +89,51 @@ const percent = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return null;
-  return numeric > 0 && numeric <= 1 ? Number((numeric * 100).toFixed(2)) : Number(numeric.toFixed(2));
+  return Number(numeric.toFixed(2));
+};
+
+const capStatPercent = (value) => {
+  const numeric = percent(value);
+  if (numeric === null) return null;
+  return Math.min(100, Math.max(0, numeric));
+};
+
+const resolveCappedRowProgress = (row) => {
+  const rawTotal = percent(row?.avance_total);
+  const statTotal = rawTotal !== null ? Math.min(100, Math.max(0, rawTotal)) : null;
+  const rawIp = percent(row?.avance_ip);
+  const statIp = rawIp !== null ? Math.min(100, Math.max(0, rawIp)) : null;
+  const maxRemainingForIip = Math.max(0, Number((100 - (statIp || 0)).toFixed(2)));
+  const rawIip = percent(row?.avance_iip);
+  const statIip = rawIip !== null ? Math.min(maxRemainingForIip, Math.max(0, rawIip)) : null;
+  return { statIp, statIip, statTotal };
 };
 
 const formatNumber = (value) => Number(value || 0).toLocaleString('es-CO');
 const formatPercent = (value) => `${Number(value || 0).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+
+const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+const formatShortDate = (value) => {
+  if (!value) return '';
+  const match = String(value).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const monthLabel = SHORT_MONTHS[Number(match[2]) - 1] || match[2];
+    return `${Number(match[3])} ${monthLabel} ${match[1]}`;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return `${parsed.getUTCDate()} ${SHORT_MONTHS[parsed.getUTCMonth()] || ''} ${parsed.getUTCFullYear()}`;
+};
+
+const formatShortDateRange = (startsOn, endsOn) => {
+  const start = formatShortDate(startsOn);
+  const end = formatShortDate(endsOn);
+  if (start && end) return `${start} – ${end}`;
+  if (start) return `Desde ${start}`;
+  if (end) return `Hasta ${end}`;
+  return 'Sin plazo definido';
+};
 
 const macroactivityCodeNumber = (value) => {
   const match = String(value || '').match(/\bA\s*-?\s*0*(\d+)\b/i);
@@ -114,8 +162,29 @@ const resolveEstado = (value) => {
   const amount = percent(value);
   if (amount === null) return 'Sin dato';
   if (amount <= 0) return 'Sin iniciar';
-  if (amount >= 99.5) return 'Completado';
+  if (amount >= 100) return 'Completado';
   return 'En ejecución';
+};
+
+const resolveRowEstado = (row) => {
+  if (!row) return 'Sin iniciar';
+  const total = percent(row.avance_total);
+  if (total !== null && total >= 100) return 'Completado';
+
+  const ambosRegistradosPorCerteza = row.seguimientos_completos === true
+    || (row.s1_registrado === true && row.s2_registrado === true);
+  const ambosRegistradosSinBandera = row.seguimientos_completos === undefined
+    && row.s1_registrado === undefined
+    && (percent(row.avance_ip) || 0) > 0
+    && (percent(row.avance_iip) || 0) > 0;
+
+  if (row.estado === 'Finalizado con novedad' || ambosRegistradosPorCerteza || ambosRegistradosSinBandera) {
+    return 'Finalizado con novedad';
+  }
+  if (row.estado === 'Completado' || row.estado === 'En ejecución' || row.estado === 'Sin iniciar') {
+    return row.estado;
+  }
+  return resolveEstado(row.avance_total);
 };
 
 const buildMetrics = (rows = []) => {
@@ -125,21 +194,23 @@ const buildMetrics = (rows = []) => {
   const linYearAgg = new Map();
   let pendientes = 0;
   let enProceso = 0;
+  let finalizadasConNovedad = 0;
   let cumplidos = 0;
 
   rows.forEach((row) => {
     if (row.objetivo_estrategico) objetivos.add(row.objetivo_estrategico);
     if (row.lineamiento_estrategico) lineamientos.add(row.lineamiento_estrategico);
-    if (row.anio && row.actividad) {
+    const activityKey = row.id || row.code || row.actividad;
+    if (row.anio && activityKey) {
       let bucket = actividadesPorAnio.get(row.anio);
       if (!bucket) {
         bucket = new Set();
         actividadesPorAnio.set(row.anio, bucket);
       }
-      bucket.add(row.actividad);
+      bucket.add(activityKey);
     }
 
-    const p = percent(row.avance_total);
+    const p = capStatPercent(row.avance_total);
     if (row.lineamiento_estrategico && row.anio) {
       const key = `${row.lineamiento_estrategico}||${row.anio}`;
       const agg = linYearAgg.get(key) || { sum: 0, count: 0 };
@@ -148,9 +219,10 @@ const buildMetrics = (rows = []) => {
       linYearAgg.set(key, agg);
     }
 
-    const estado = resolveEstado(row.avance_total);
+    const estado = resolveRowEstado(row);
     if (estado === 'Sin iniciar') pendientes += 1;
     else if (estado === 'En ejecución') enProceso += 1;
+    else if (estado === 'Finalizado con novedad') finalizadasConNovedad += 1;
     else if (estado === 'Completado') cumplidos += 1;
   });
 
@@ -170,6 +242,7 @@ const buildMetrics = (rows = []) => {
     totalIndicadores: rows.length,
     pendientes,
     enProceso,
+    finalizadasConNovedad,
     cumplidos,
     ejecucionGeneral
   };
@@ -186,20 +259,21 @@ const buildLineamientosStats = (rows = []) => {
     const anio = Number(row.anio);
     if (!Number.isFinite(anio)) return;
     yearsSet.add(anio);
-    if (row.actividad) {
+    const activityKey = row.id || row.code || row.actividad;
+    if (activityKey) {
       let actSet = actividadesPorAnio.get(anio);
       if (!actSet) {
         actSet = new Set();
         actividadesPorAnio.set(anio, actSet);
       }
-      actSet.add(row.actividad);
+      actSet.add(activityKey);
     }
     const lineamiento = row.lineamiento_estrategico;
     if (lineamiento) {
       lineamientosSet.add(lineamiento);
       const key = `${lineamiento}||${anio}`;
       const agg = linYearAgg.get(key) || { sum: 0, count: 0 };
-      agg.sum += percent(row.avance_total) || 0;
+      agg.sum += capStatPercent(row.avance_total) || 0;
       agg.count += 1;
       linYearAgg.set(key, agg);
     }
@@ -305,7 +379,7 @@ const buildActividadesStats = (rows = []) => {
 
     const macroactividad = row.macroactividad || '';
     const lineamiento = row.lineamiento_estrategico || '';
-    const avance = percent(row.avance_total) || 0;
+    const avance = capStatPercent(row.avance_total) || 0;
 
     if (macroactividad) {
       macroactividadesSet.add(macroactividad);
@@ -439,7 +513,7 @@ const buildObjetivosStats = (rows = []) => {
 
   rows.forEach((row) => {
     const anio = Number(row.anio);
-    const p = percent(row.avance_total) || 0;
+    const p = capStatPercent(row.avance_total) || 0;
     const obj = row.objetivo_estrategico;
     const lin = row.lineamiento_estrategico;
 
@@ -454,13 +528,14 @@ const buildObjetivosStats = (rows = []) => {
 
     if (Number.isFinite(anio)) {
       yearsSet.add(anio);
-      if (row.actividad) {
+      const activityKey = row.id || row.code || row.actividad;
+      if (activityKey) {
         let actSet = actividadesPorAnio.get(anio);
         if (!actSet) {
           actSet = new Set();
           actividadesPorAnio.set(anio, actSet);
         }
-        actSet.add(row.actividad);
+        actSet.add(activityKey);
       }
       if (obj) {
         const key = `${obj}||${anio}`;
@@ -1125,6 +1200,7 @@ function EstadisticaTab({ rows, metrics }) {
   const estadoChart = useMemo(() => ([
     { label: 'Sin iniciar', total: metrics.pendientes, color: '#ef4444' },
     { label: 'En ejecución', total: metrics.enProceso, color: '#f59e0b' },
+    { label: 'Finalizada con novedad', total: metrics.finalizadasConNovedad, color: '#ea580c' },
     { label: 'Completados', total: metrics.cumplidos, color: '#10b981' }
   ]), [metrics]);
 
@@ -1133,7 +1209,7 @@ function EstadisticaTab({ rows, metrics }) {
     rows.forEach((row) => {
       const key = row.anio || 'Sin año';
       const current = map.get(key) || { anio: String(key), avance: 0, total: 0 };
-      current.avance += percent(row.avance_total) || 0;
+      current.avance += capStatPercent(row.avance_total) || 0;
       current.total += 1;
       map.set(key, current);
     });
@@ -1153,7 +1229,7 @@ function EstadisticaTab({ rows, metrics }) {
 
       <Box>
         <SectionTitle title="Estado de Avance" subtitle="Semáforo general de actividades e indicadores del Plan de Acción." />
-        <Box sx={{ display: 'grid', gap: 2.2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', xl: 'repeat(4,1fr)' } }}>
+        <Box sx={{ display: 'grid', gap: 2.2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(3,1fr)', xl: 'repeat(5,1fr)' } }}>
           {STATUS_CARDS.map((card) => <MetricCard key={card.key} {...card} value={metrics[card.key]} />)}
         </Box>
       </Box>
@@ -1198,17 +1274,41 @@ function EstadisticaTab({ rows, metrics }) {
   );
 }
 
-function PlanesAccionTab({ rows }) {
-  const [detailLimit, setDetailLimit] = useState(24);
+function PlanesAccionTab({
+  rows,
+  filterKey = '',
+  hasActiveFilter = true,
+  availableYears = [],
+  onSelectYear = null
+}) {
+  const [detailLimit, setDetailLimit] = useState(100);
+  const [activityQuery, setActivityQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+
+  const sortedQuickYears = useMemo(
+    () => [...availableYears].sort((a, b) => Number(b) - Number(a)),
+    [availableYears]
+  );
+
   const rowsSorted = useMemo(
-    () => [...rows].sort((a, b) => String(a.responsable || '').localeCompare(String(b.responsable || ''), 'es') || String(a.indicador || a.actividad || '').localeCompare(String(b.indicador || b.actividad || ''), 'es')),
+    () => [...rows].sort((a, b) => (
+      (Number(b.anio || 0) - Number(a.anio || 0))
+      || String(a.dependencia || '').localeCompare(String(b.dependencia || ''), 'es')
+      || String(a.code || '').localeCompare(String(b.code || ''), 'es', { numeric: true, sensitivity: 'base' })
+      || String(a.actividad || a.indicador || '').localeCompare(String(b.actividad || b.indicador || ''), 'es')
+    )),
     [rows]
   );
-  const visibleRows = useMemo(() => rowsSorted.slice(0, detailLimit), [rowsSorted, detailLimit]);
-  useEffect(() => {
-    setDetailLimit(24);
-  }, [rows]);
 
+  useEffect(() => {
+    setDetailLimit(100);
+    setExpandedIds(new Set());
+  }, [filterKey]);
+
+  const selectedDependencia = rows.length === 1 || (rows.length > 1 && rows.every((row) => (row.dependencia || '') === (rows[0]?.dependencia || '')))
+    ? (rows[0]?.dependencia || '')
+    : '';
   const selectedResponsable = rows.length === 1 || (rows.length > 1 && rows.every((row) => (row.responsable || '') === (rows[0]?.responsable || '')))
     ? (rows[0]?.responsable || '')
     : '';
@@ -1216,43 +1316,195 @@ function PlanesAccionTab({ rows }) {
     ? (rows[0]?.anio || '')
     : '';
 
-  const textoResponsable = selectedResponsable || 'Todos los Responsables';
+  const textoResponsable = selectedDependencia && selectedResponsable && selectedDependencia !== selectedResponsable
+    ? `${selectedDependencia} · ${selectedResponsable}`
+    : (selectedDependencia || selectedResponsable || 'Todas las Dependencias / Responsables');
   const textoAnio = selectedAnio || 'Todas las Vigencias';
 
-  const totalPlanesAccion = new Set(rows.map((row) => row.responsable || row.dependencia).filter(Boolean)).size;
+  const totalPlanesAccion = new Set(rows.map((row) => row.dependencia || row.responsable).filter(Boolean)).size;
   const totalIndicadores = rows.length;
-  const cumplidos = rows.filter((row) => resolveEstado(row.avance_total) === 'Completado').length;
-  const enProceso = rows.filter((row) => resolveEstado(row.avance_total) === 'En ejecución').length;
-  const pendientes = rows.filter((row) => resolveEstado(row.avance_total) === 'Sin iniciar').length;
+  const cumplidos = rows.filter((row) => resolveRowEstado(row) === 'Completado').length;
+  const finalizadasConNovedad = rows.filter((row) => resolveRowEstado(row) === 'Finalizado con novedad').length;
+  const enProceso = rows.filter((row) => resolveRowEstado(row) === 'En ejecución').length;
+  const pendientes = rows.filter((row) => resolveRowEstado(row) === 'Sin iniciar').length;
 
-  const valoresIP = rows.map((row) => percent(row.avance_ip)).filter((value) => value !== null);
-  const valoresIIP = rows.map((row) => percent(row.avance_iip)).filter((value) => value !== null);
-  const valoresTotales = rows.map((row) => percent(row.avance_total)).filter((value) => value !== null);
+  const cappedProgressRows = rows.map((row) => resolveCappedRowProgress(row));
+  const valoresIP = cappedProgressRows.map((item) => item.statIp).filter((value) => value !== null);
+  const valoresIIP = cappedProgressRows.map((item) => item.statIip).filter((value) => value !== null);
+  const valoresTotales = cappedProgressRows.map((item) => item.statTotal).filter((value) => value !== null);
 
   const monitoreoIP = valoresIP.length
-    ? Number((valoresIP.reduce((acc, value) => acc + value, 0) / valoresIP.length).toFixed(2))
+    ? Number((valoresIP.reduce((acc, value) => acc + value, 0) / Math.max(totalIndicadores, 1)).toFixed(2))
     : 0;
   const monitoreoIIP = valoresIIP.length
-    ? Number((valoresIIP.reduce((acc, value) => acc + value, 0) / valoresIIP.length).toFixed(2))
+    ? Number((valoresIIP.reduce((acc, value) => acc + value, 0) / Math.max(totalIndicadores, 1)).toFixed(2))
     : 0;
   const avanceGeneral = valoresTotales.length
     ? Number((valoresTotales.reduce((acc, value) => acc + value, 0) / valoresTotales.length).toFixed(2))
     : 0;
 
   const pctCumplidos = totalIndicadores ? Number(((cumplidos * 100) / totalIndicadores).toFixed(1)) : 0;
+  const pctFinalizadas = totalIndicadores ? Number(((finalizadasConNovedad * 100) / totalIndicadores).toFixed(1)) : 0;
   const pctEnProceso = totalIndicadores ? Number(((enProceso * 100) / totalIndicadores).toFixed(1)) : 0;
   const pctPendientes = totalIndicadores ? Number(((pendientes * 100) / totalIndicadores).toFixed(1)) : 0;
 
-  const getProgressTone = (value, hasData = true) => {
-    if (!hasData) return { color: '#94a3b8', bg: '#f1f5f9', status: 'SIN DATOS' };
-    if (value >= 80) return { color: '#059669', bg: '#d1fae5', status: 'ÓPTIMO' };
-    if (value >= 50) return { color: '#d97706', bg: '#fef3c7', status: 'AVANZANDO' };
-    if (value > 0) return { color: '#dc2626', bg: '#fee2e2', status: 'INICIANDO' };
-    return { color: '#64748b', bg: '#f1f5f9', status: 'SIN INICIAR' };
+  const filteredAccordionRows = useMemo(() => {
+    const q = activityQuery.trim().toLowerCase();
+    return rowsSorted.filter((row) => {
+      if (statusFilter !== 'all' && resolveRowEstado(row) !== statusFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        row.code,
+        row.actividad,
+        row.indicador,
+        row.meta,
+        row.macroactividad,
+        row.dependencia,
+        row.responsable
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [rowsSorted, statusFilter, activityQuery]);
+
+  const visibleRows = useMemo(
+    () => filteredAccordionRows.slice(0, detailLimit),
+    [filteredAccordionRows, detailLimit]
+  );
+
+  const allVisibleExpanded = visibleRows.length > 0 && visibleRows.every((row) => expandedIds.has(row.id));
+
+  const toggleRowExpanded = (rowId) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
+      return next;
+    });
   };
 
-  const ipTone = getProgressTone(monitoreoIP, valoresIP.length > 0);
-  const iipTone = getProgressTone(monitoreoIIP, valoresIIP.length > 0);
+  const handleToggleAllExpanded = () => {
+    if (allVisibleExpanded) {
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        visibleRows.forEach((row) => next.delete(row.id));
+        return next;
+      });
+      return;
+    }
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      visibleRows.forEach((row) => next.add(row.id));
+      return next;
+    });
+  };
+
+  const ipTone = getActionPlanProgressTone(monitoreoIP, valoresIP.length > 0);
+  const iipTone = getActionPlanProgressTone(monitoreoIIP, valoresIIP.length > 0);
+
+  if (!hasActiveFilter) {
+    return (
+      <Paper
+        elevation={0}
+        sx={{
+          p: { xs: 3, md: 5 },
+          borderRadius: 4,
+          border: '1px solid #dbeafe',
+          background: 'linear-gradient(180deg, #ffffff 0%, #f8fbff 100%)',
+          textAlign: 'center',
+          boxShadow: '0 14px 34px rgba(15, 23, 42, 0.05)'
+        }}
+      >
+        <Box
+          sx={{
+            width: 56,
+            height: 56,
+            mx: 'auto',
+            mb: 1.8,
+            borderRadius: 3,
+            display: 'grid',
+            placeItems: 'center',
+            background: 'linear-gradient(135deg, #1e3a8a, #2563eb)',
+            boxShadow: '0 10px 22px rgba(37, 99, 235, 0.22)'
+          }}
+        >
+          <AssignmentTurnedInIcon sx={{ color: 'white', fontSize: 28 }} />
+        </Box>
+        <Typography sx={{ fontSize: { xs: 19, md: 22 }, fontWeight: 900, color: '#0f172a', mb: 0.8 }}>
+          Selecciona un filtro para consultar los Planes de Acción
+        </Typography>
+        <Typography sx={{ fontSize: 13.5, color: '#64748b', maxWidth: 640, mx: 'auto', lineHeight: 1.5 }}>
+          En esta pestaña debes seleccionar al menos una Dependencia o una Vigencia / Año en los filtros superiores para visualizar estadísticas y actividades.
+        </Typography>
+
+        <Stack
+          direction="row"
+          spacing={1}
+          justifyContent="center"
+          flexWrap="wrap"
+          useFlexGap
+          sx={{ mt: 2.2 }}
+        >
+          <Chip
+            size="small"
+            icon={<CorporateFareIcon sx={{ fontSize: '15px !important', color: '#1d4ed8 !important' }} />}
+            label="Solo Dependencia → todas las vigencias de esa dependencia"
+            sx={{ bgcolor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe', fontWeight: 700, px: 0.5 }}
+          />
+          <Chip
+            size="small"
+            icon={<CalendarMonthIcon sx={{ fontSize: '15px !important', color: '#0369a1 !important' }} />}
+            label="Solo Vigencia / Año → consolidado del año seleccionado"
+            sx={{ bgcolor: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd', fontWeight: 700, px: 0.5 }}
+          />
+          <Chip
+            size="small"
+            icon={<InsightsIcon sx={{ fontSize: '15px !important', color: '#059669 !important' }} />}
+            label="Dependencia + Año → plan específico de la vigencia"
+            sx={{ bgcolor: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', fontWeight: 700, px: 0.5 }}
+          />
+        </Stack>
+
+        {sortedQuickYears.length > 0 && typeof onSelectYear === 'function' && (
+          <Stack
+            direction="row"
+            spacing={1}
+            justifyContent="center"
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            sx={{ mt: 2.5 }}
+          >
+            <Typography sx={{ fontSize: 11.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              Acceso rápido por vigencia:
+            </Typography>
+            {sortedQuickYears.map((year) => (
+              <Button
+                key={year}
+                size="small"
+                variant="outlined"
+                startIcon={<CalendarMonthIcon sx={{ fontSize: 15 }} />}
+                onClick={() => onSelectYear(String(year))}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 800,
+                  borderRadius: 999,
+                  borderColor: '#93c5fd',
+                  color: '#1d4ed8',
+                  bgcolor: '#ffffff',
+                  '&:hover': { bgcolor: '#eff6ff', borderColor: '#2563eb' }
+                }}
+              >
+                {`Vigencia ${year}`}
+              </Button>
+            ))}
+          </Stack>
+        )}
+      </Paper>
+    );
+  }
 
   if (!totalIndicadores) {
     return (
@@ -1299,14 +1551,15 @@ function PlanesAccionTab({ rows }) {
             </Stack>
             <Stack spacing={0.9}>
               <Typography sx={{ fontSize: 32, lineHeight: 1, fontWeight: 900, color: '#1e3a8a' }}>{formatNumber(totalIndicadores)}</Typography>
-              <Stack spacing={0.55}>
+              <Stack spacing={0.5}>
                 {[
                   ['Cumplidos', pctCumplidos, cumplidos, '#10b981'],
+                  ['Finalizada c/ nov.', pctFinalizadas, finalizadasConNovedad, '#ea580c'],
                   ['En Proceso', pctEnProceso, enProceso, '#f59e0b'],
                   ['Pendientes', pctPendientes, pendientes, '#ef4444']
                 ].map(([label, pct, total, color]) => (
                   <Stack key={label} direction="row" spacing={1} alignItems="center">
-                    <Typography sx={{ width: 68, fontSize: 9.5, color: '#64748b', fontWeight: 800 }}>{label}</Typography>
+                    <Typography sx={{ width: 82, fontSize: 9.5, color: '#64748b', fontWeight: 800, whiteSpace: 'nowrap' }}>{label}</Typography>
                     <Box sx={{ flex: 1, height: 6, borderRadius: 99, bgcolor: 'rgba(148,163,184,.18)', overflow: 'hidden' }}>
                       <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: color, borderRadius: 99 }} />
                     </Box>
@@ -1380,107 +1633,550 @@ function PlanesAccionTab({ rows }) {
           </Paper>
         </Box>
 
-        <Stack direction="row" spacing={1.2} alignItems="center" sx={{ px: 2.2, py: 1.5, bgcolor: '#fff', borderTop: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0' }}>
-          <Box sx={{ width: 5, height: 24, borderRadius: 99, background: 'linear-gradient(180deg, #fbbf24, #f59e0b)' }} />
-          <Typography sx={{ fontSize: 15, fontWeight: 900, color: '#1e293b' }}>Detalle de Indicadores</Typography>
-        </Stack>
+        <Box sx={{ px: { xs: 1.5, md: 2.2 }, py: 1.6, bgcolor: '#ffffff', borderTop: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0' }}>
+          <Stack direction={{ xs: 'column', lg: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ xs: 'stretch', lg: 'center' }}>
+            <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Box sx={{ width: 5, height: 24, borderRadius: 99, background: 'linear-gradient(180deg, #fbbf24, #f59e0b)' }} />
+              <Box>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                  <Typography sx={{ fontSize: 15.5, fontWeight: 900, color: '#0f172a' }}>
+                    Actividades del Plan de Acción
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={
+                      filteredAccordionRows.length !== totalIndicadores
+                        ? `${formatNumber(filteredAccordionRows.length)} de ${formatNumber(totalIndicadores)}`
+                        : `${formatNumber(totalIndicadores)} actividades`
+                    }
+                    sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}
+                  />
+                </Stack>
+                <Typography sx={{ fontSize: 11.5, color: '#64748b' }}>
+                  Haz clic sobre cualquier actividad para desplegar su ficha técnica, indicadores, metas y observaciones de seguimiento.
+                </Typography>
+              </Box>
+            </Stack>
 
-        <Box sx={{ p: { xs: 1, md: 1.4 }, bgcolor: '#f8fafc', maxHeight: 720, overflowY: 'auto' }}>
-          <Stack spacing={1}>
-            {visibleRows.map((row) => {
-              const ip = percent(row.avance_ip) || 0;
-              const iipReal = percent(row.avance_iip) || 0;
-              const esAutoIip = ip >= 100;
-              const iip = esAutoIip ? 100 : iipReal;
-              const total = percent(row.avance_total) || 0;
-              const totalTone = getProgressTone(total);
-              const ipTone = getProgressTone(ip);
-              const iipTone = esAutoIip ? { color: '#059669', bg: '#d1fae5' } : getProgressTone(iip);
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
+              <TextField
+                size="small"
+                placeholder="Buscar código, actividad o indicador..."
+                value={activityQuery}
+                onChange={(e) => setActivityQuery(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon sx={{ color: '#94a3b8', fontSize: 18 }} />
+                    </InputAdornment>
+                  ),
+                  sx: { borderRadius: 2, fontSize: 12.5, bgcolor: '#f8fafc', minWidth: { xs: '100%', sm: 250 } }
+                }}
+              />
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={allVisibleExpanded ? <UnfoldLessIcon fontSize="small" /> : <UnfoldMoreIcon fontSize="small" />}
+                onClick={handleToggleAllExpanded}
+                disabled={visibleRows.length === 0}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 800,
+                  borderRadius: 2,
+                  whiteSpace: 'nowrap',
+                  borderColor: '#cbd5e1',
+                  color: '#1e3a8a',
+                  bgcolor: '#f8fafc',
+                  '&:hover': { bgcolor: '#eff6ff', borderColor: '#93c5fd' }
+                }}
+              >
+                {allVisibleExpanded ? 'Contraer todo' : 'Expandir todo'}
+              </Button>
+            </Stack>
+          </Stack>
+
+          <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1.4 }}>
+            {[
+              { key: 'all', label: `Todas (${totalIndicadores})`, activeBg: '#1e3a8a', activeColor: '#ffffff' },
+              { key: 'Completado', label: `Cumplidos (${cumplidos})`, activeBg: '#059669', activeColor: '#ffffff' },
+              { key: 'Finalizado con novedad', label: `Finalizada con novedad (${finalizadasConNovedad})`, activeBg: '#d97706', activeColor: '#ffffff' },
+              { key: 'En ejecución', label: `En Proceso (${enProceso})`, activeBg: '#d97706', activeColor: '#ffffff' },
+              { key: 'Sin iniciar', label: `Pendientes (${pendientes})`, activeBg: '#dc2626', activeColor: '#ffffff' }
+            ].map((pill) => {
+              const active = statusFilter === pill.key;
               return (
-                <Paper
-                  key={row.id}
-                  elevation={0}
+                <Chip
+                  key={pill.key}
+                  size="small"
+                  label={pill.label}
+                  onClick={() => setStatusFilter(pill.key)}
                   sx={{
-                    p: { xs: 1.25, md: 1.5 },
-                    borderRadius: 2.5,
-                    border: '1px solid #e2e8f0',
-                    borderLeft: `4px solid ${totalTone.color}`,
-                    boxShadow: '0 2px 8px rgba(15,23,42,.035)'
+                    height: 25,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    bgcolor: active ? pill.activeBg : '#f1f5f9',
+                    color: active ? pill.activeColor : '#475569',
+                    border: active ? 'none' : '1px solid #e2e8f0',
+                    '&:hover': {
+                      bgcolor: active ? pill.activeBg : '#e2e8f0'
+                    }
                   }}
-                >
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.8} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'flex-start' }} sx={{ mb: 1 }}>
-                    <Stack spacing={0.55} sx={{ minWidth: 0, flex: 1 }}>
-                      {!selectedResponsable && (
-                        <Chip
-                          label={`${row.dependencia || row.responsable || 'Sin asignar'} (${row.anio || 'Año'})`}
-                          size="small"
-                          sx={{ width: 'fit-content', height: 24, bgcolor: '#f1f5f9', color: '#1e3a8a', fontWeight: 800, fontSize: 10.5 }}
-                        />
-                      )}
-                      <Typography sx={{ fontSize: { xs: 12.5, md: 13.5 }, lineHeight: 1.35, fontWeight: 900, color: '#1e3a8a', overflowWrap: 'anywhere' }}>
-                        {row.indicador || row.actividad || '-'}
-                      </Typography>
-                    </Stack>
-
-                    <Chip
-                      label={total >= 100 ? 'Cumplido' : total > 0 ? 'En Proceso' : 'Pendiente'}
-                      size="small"
-                      sx={{ alignSelf: 'flex-start', height: 26, bgcolor: totalTone.bg, color: totalTone.color, fontWeight: 900, fontSize: 10.5 }}
-                    />
-                  </Stack>
-
-                  <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', lg: 'minmax(300px, .9fr) minmax(560px, 1.7fr)' }, alignItems: 'stretch' }}>
-                    <Box sx={{ p: 1, borderRadius: 2, bgcolor: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gap: 0.65 }}>
-                      <Box>
-                        <Typography sx={{ fontSize: 9.5, lineHeight: 1.2, color: '#1e40af', fontWeight: 900, textTransform: 'uppercase' }}>Lineamiento</Typography>
-                        <Typography sx={{ mt: 0.2, fontSize: 11, lineHeight: 1.35, color: '#475569' }}>{row.lineamiento_estrategico || '-'}</Typography>
-                      </Box>
-                      <Box>
-                        <Typography sx={{ fontSize: 9.5, lineHeight: 1.2, color: '#1e40af', fontWeight: 900, textTransform: 'uppercase' }}>Objetivo</Typography>
-                        <Typography sx={{ mt: 0.2, fontSize: 11, lineHeight: 1.35, color: '#475569' }}>{row.objetivo_estrategico || '-'}</Typography>
-                      </Box>
-                    </Box>
-
-                    <Box sx={{ display: 'grid', gap: 0.75, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' } }}>
-                      <Paper elevation={0} sx={{ p: 1, minHeight: 82, borderRadius: 2, textAlign: 'left', bgcolor: '#eff6ff', border: '1px solid #bfdbfe', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                        <Typography sx={{ fontSize: 9, color: '#64748b', fontWeight: 900, textTransform: 'uppercase', letterSpacing: 0.35 }}>Meta</Typography>
-                        <Typography sx={{ mt: 0.35, fontSize: { xs: 13, md: 14 }, lineHeight: 1.3, color: '#1e40af', fontWeight: 900, overflowWrap: 'anywhere' }}>{row.meta || '-'}</Typography>
-                      </Paper>
-                      {[
-                        ['Período I', ip, ipTone, false],
-                        ['Período II', iip, iipTone, esAutoIip]
-                      ].map(([label, value, tone, auto]) => (
-                        <Paper key={label} elevation={0} sx={{ p: 1, minHeight: 82, borderRadius: 2, textAlign: 'left', bgcolor: '#fff', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                          <Typography sx={{ fontSize: 9, color: '#64748b', fontWeight: 900, textTransform: 'uppercase', letterSpacing: 0.35 }}>
-                            {label} {auto ? <Box component="span" sx={{ px: 0.5, py: 0.1, borderRadius: 1, bgcolor: '#3b82f6', color: 'white', fontSize: 9 }}>AUTO</Box> : null}
-                          </Typography>
-                          <Typography sx={{ mt: 0.3, fontSize: 19, lineHeight: 1.1, color: tone.color, fontWeight: 900 }}>{formatPercent(value)}</Typography>
-                          <Box sx={{ mt: 0.65, height: 4, borderRadius: 99, bgcolor: '#e2e8f0', overflow: 'hidden' }}>
-                            <Box sx={{ width: `${Math.min(value, 100)}%`, height: '100%', bgcolor: value > 0 ? tone.color : '#e2e8f0' }} />
-                          </Box>
-                        </Paper>
-                      ))}
-                      <Paper elevation={0} sx={{ p: 1, minHeight: 82, borderRadius: 2, textAlign: 'left', bgcolor: totalTone.bg, border: `1px solid ${totalTone.color}40`, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                        <Typography sx={{ fontSize: 9, color: '#64748b', fontWeight: 900, textTransform: 'uppercase', letterSpacing: 0.35 }}>Avance Total</Typography>
-                        <Typography sx={{ mt: 0.3, fontSize: 20, lineHeight: 1.1, color: totalTone.color, fontWeight: 900 }}>{formatPercent(total)}</Typography>
-                        <Box sx={{ mt: 0.65, height: 4, borderRadius: 99, bgcolor: 'rgba(148,163,184,.22)', overflow: 'hidden' }}>
-                          <Box sx={{ width: `${Math.min(total, 100)}%`, height: '100%', bgcolor: total > 0 ? totalTone.color : '#cbd5e1' }} />
-                        </Box>
-                      </Paper>
-                    </Box>
-                  </Box>
-                </Paper>
+                />
               );
             })}
           </Stack>
-          {rowsSorted.length > detailLimit && (
-            <Stack alignItems="center" sx={{ mt: 2 }}>
+        </Box>
+
+        <Box sx={{ p: { xs: 1.2, md: 1.8 }, bgcolor: '#f8fafc' }}>
+          <Box
+            sx={{
+              display: { xs: 'none', md: 'grid' },
+              gridTemplateColumns: '112px minmax(0, 1fr) 96px 96px 110px 176px 34px',
+              gap: 1.5,
+              px: 1.75,
+              py: 1,
+              mb: 1,
+              borderRadius: 2,
+              bgcolor: '#eef2f7',
+              border: '1px solid #dbe3ef'
+            }}
+          >
+            <Typography sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Código</Typography>
+            <Typography sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Actividad</Typography>
+            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Seg. 1 (IP)</Typography>
+            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Seg. 2 (IIP)</Typography>
+            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Avance Total</Typography>
+            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Estado</Typography>
+            <Box />
+          </Box>
+
+          {visibleRows.length === 0 ? (
+            <Paper elevation={0} sx={{ p: 4, borderRadius: 3, border: '1px dashed #cbd5e1', textAlign: 'center', bgcolor: '#ffffff' }}>
+              <Typography sx={{ fontSize: 15, fontWeight: 900, color: '#1e3a8a', mb: 0.5 }}>
+                Sin coincidencias en las actividades
+              </Typography>
+              <Typography sx={{ fontSize: 12.5, color: '#64748b', mb: 1.5 }}>
+                Ajusta el texto de búsqueda o el filtro de estado para visualizar las actividades del plan.
+              </Typography>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => { setActivityQuery(''); setStatusFilter('all'); }}
+                sx={{ textTransform: 'none', fontWeight: 800, borderRadius: 2 }}
+              >
+                Limpiar filtros de actividades
+              </Button>
+            </Paper>
+          ) : (
+            <Stack spacing={0.9}>
+              {visibleRows.map((row) => {
+                const ip = percent(row.avance_ip) || 0;
+                const iipReal = percent(row.avance_iip) || 0;
+                const esAutoIip = ip >= 100 && !row.s2_registrado && iipReal <= 0;
+                const iip = esAutoIip ? 100 : iipReal;
+                const total = percent(row.avance_total) || 0;
+                const isOverachieved = total > 100;
+                const totalTone = getActionPlanProgressTone(total);
+                const ipTone = getActionPlanProgressTone(ip);
+                const iipTone = esAutoIip ? getActionPlanProgressTone(100) : getActionPlanProgressTone(iip);
+                const rowEstado = resolveRowEstado(row);
+                const isFinalizadaConNovedad = rowEstado === 'Finalizado con novedad';
+                const rowEstadoLabel = rowEstado === 'Completado'
+                  ? 'Cumplido'
+                  : isFinalizadaConNovedad
+                    ? 'Finalizada con novedad'
+                    : rowEstado === 'En ejecución'
+                      ? 'En Proceso'
+                      : 'Pendiente';
+                const rowEstadoChipSx = rowEstado === 'Completado'
+                  ? { bgcolor: '#d1fae5', color: '#059669', border: '1px solid #6ee7b7' }
+                  : isFinalizadaConNovedad
+                    ? { bgcolor: '#fffbeb', color: '#b45309', border: '1px solid #fcd34d' }
+                    : rowEstado === 'En ejecución'
+                      ? { bgcolor: '#fef3c7', color: '#b45309', border: '1px solid #fcd34d' }
+                      : { bgcolor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1' };
+                const isExpanded = expandedIds.has(row.id);
+                const gapRemaining = Number(Math.max(0, 100 - total).toFixed(2));
+                const novedadTooltip = row.novedad_detalle || `Seguimientos S1 y S2 registrados con avance del ${formatPercent(total)} (faltante ${formatPercent(gapRemaining)}). Planeación y Efectividad puede ajustar o subsanar desde su perfil.`;
+                const showContextChip = !selectedDependencia || !selectedAnio;
+
+                return (
+                  <Paper
+                    key={row.id}
+                    elevation={0}
+                    sx={{
+                      borderRadius: 2.5,
+                      border: isExpanded ? '1px solid #93c5fd' : '1px solid #e2e8f0',
+                      borderLeft: `4px solid ${isFinalizadaConNovedad ? '#f59e0b' : totalTone.color}`,
+                      bgcolor: '#ffffff',
+                      boxShadow: isExpanded ? '0 8px 24px rgba(37,99,235,0.08)' : '0 1px 4px rgba(15,23,42,0.03)',
+                      overflow: 'hidden',
+                      transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
+                    }}
+                  >
+                    <Box
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleRowExpanded(row.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleRowExpanded(row.id);
+                        }
+                      }}
+                      sx={{
+                        px: { xs: 1.4, md: 1.75 },
+                        py: { xs: 1.2, md: 1.1 },
+                        cursor: 'pointer',
+                        display: 'grid',
+                        gap: { xs: 1, md: 1.5 },
+                        alignItems: 'center',
+                        gridTemplateColumns: { xs: '1fr', md: '112px minmax(0, 1fr) 96px 96px 110px 176px 34px' },
+                        bgcolor: isExpanded ? '#f8fbff' : '#ffffff',
+                        '&:hover': { bgcolor: '#f8fbff' },
+                        '&:focus-visible': { outline: '2px solid #2563eb', outlineOffset: -2 }
+                      }}
+                    >
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ display: { xs: 'flex', md: 'block' } }}>
+                        <Chip
+                          size="small"
+                          label={row.code || '#'}
+                          sx={{
+                            height: 24,
+                            fontFamily: 'monospace',
+                            fontWeight: 800,
+                            fontSize: 11,
+                            bgcolor: '#eff6ff',
+                            color: '#1e3a8a',
+                            border: '1px solid #dbeafe'
+                          }}
+                        />
+                        <Box sx={{ display: { xs: 'flex', md: 'none' }, alignItems: 'center', gap: 0.6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <Chip
+                            label={rowEstadoLabel}
+                            icon={isFinalizadaConNovedad ? <WarningAmberIcon sx={{ fontSize: '13px !important', color: '#b45309 !important' }} /> : undefined}
+                            size="small"
+                            sx={{ height: 22, fontWeight: 800, fontSize: 10, ...rowEstadoChipSx }}
+                          />
+                          <KeyboardArrowDownIcon
+                            fontSize="small"
+                            sx={{
+                              color: '#64748b',
+                              transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                              transition: 'transform 0.2s ease'
+                            }}
+                          />
+                        </Box>
+                      </Stack>
+
+                      <Box sx={{ minWidth: 0 }}>
+                        {showContextChip && (
+                          <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: '#2563eb', mb: 0.2 }}>
+                            {`${row.dependencia || row.responsable || 'Sin asignar'} · ${row.anio || 'Año'}`}
+                          </Typography>
+                        )}
+                        <Typography
+                          sx={{
+                            fontSize: 13,
+                            fontWeight: 400,
+                            color: '#1e293b',
+                            lineHeight: 1.45,
+                            whiteSpace: 'normal',
+                            overflowWrap: 'anywhere'
+                          }}
+                        >
+                          {row.actividad || row.indicador || '—'}
+                        </Typography>
+                      </Box>
+
+                      <Box sx={{ display: { xs: 'grid', md: 'contents' }, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+                        <Box sx={{ textAlign: { xs: 'left', md: 'center' } }}>
+                          <Typography sx={{ display: { xs: 'block', md: 'none' }, fontSize: 9.5, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+                            Seg. 1 (IP)
+                          </Typography>
+                          <Typography sx={{ fontSize: 12.5, fontWeight: 900, color: ipTone.color, lineHeight: 1.15 }}>
+                            {formatPercent(ip)}
+                          </Typography>
+                          <Box sx={{ mt: 0.45, height: 4, borderRadius: 99, bgcolor: '#e2e8f0', overflow: 'hidden' }}>
+                            <Box sx={{ width: `${Math.min(Math.max(ip, 0), 100)}%`, height: '100%', bgcolor: ip > 0 ? ipTone.color : '#e2e8f0' }} />
+                          </Box>
+                        </Box>
+
+                        <Box sx={{ textAlign: { xs: 'left', md: 'center' } }}>
+                          <Typography sx={{ display: { xs: 'block', md: 'none' }, fontSize: 9.5, fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>
+                            Seg. 2 (IIP)
+                          </Typography>
+                          <Stack direction="row" spacing={0.4} justifyContent={{ xs: 'flex-start', md: 'center' }} alignItems="center">
+                            <Typography sx={{ fontSize: 12.5, fontWeight: 900, color: iipTone.color, lineHeight: 1.15 }}>
+                              {formatPercent(iip)}
+                            </Typography>
+                            {esAutoIip && (
+                              <Box component="span" sx={{ px: 0.45, py: 0.1, borderRadius: 0.8, bgcolor: '#3b82f6', color: '#ffffff', fontSize: 8.5, fontWeight: 900 }}>
+                                AUTO
+                              </Box>
+                            )}
+                          </Stack>
+                          <Box sx={{ mt: 0.45, height: 4, borderRadius: 99, bgcolor: '#e2e8f0', overflow: 'hidden' }}>
+                            <Box sx={{ width: `${Math.min(Math.max(iip, 0), 100)}%`, height: '100%', bgcolor: iip > 0 ? iipTone.color : '#e2e8f0' }} />
+                          </Box>
+                        </Box>
+
+                        <Tooltip
+                          title={isOverachieved ? 'Sobrecumplimiento (>100%): Verificar y aumentar línea base de meta para próximas actividades' : ''}
+                          arrow
+                        >
+                          <Box
+                            sx={{
+                              px: 1,
+                              py: 0.45,
+                              borderRadius: 1.8,
+                              bgcolor: isOverachieved ? '#ecfdf5' : totalTone.bg,
+                              border: isOverachieved ? '1.5px dashed #f59e0b' : `1px solid ${totalTone.color}38`,
+                              textAlign: { xs: 'left', md: 'center' }
+                            }}
+                          >
+                            <Typography sx={{ display: { xs: 'block', md: 'none' }, fontSize: 9.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
+                              Avance Total
+                            </Typography>
+                            <Stack direction="row" spacing={0.35} alignItems="center" justifyContent={{ xs: 'flex-start', md: 'center' }}>
+                              {isOverachieved && <WarningAmberIcon sx={{ fontSize: 14, color: '#b45309' }} />}
+                              <Typography sx={{ fontSize: 13, fontWeight: 900, color: isOverachieved ? '#065f46' : totalTone.color, lineHeight: 1.15 }}>
+                                {formatPercent(total)}
+                              </Typography>
+                            </Stack>
+                            <Box sx={{ mt: 0.4, height: 4, borderRadius: 99, bgcolor: 'rgba(148,163,184,.25)', overflow: 'hidden' }}>
+                              <Box sx={{ width: `${Math.min(Math.max(total, 0), 100)}%`, height: '100%', bgcolor: total > 0 ? totalTone.color : '#cbd5e1' }} />
+                            </Box>
+                          </Box>
+                        </Tooltip>
+                      </Box>
+
+                      <Box sx={{ display: { xs: 'none', md: 'flex' }, justifyContent: 'center' }}>
+                        <Tooltip title={isFinalizadaConNovedad ? novedadTooltip : ''} arrow>
+                          <Chip
+                            label={rowEstadoLabel}
+                            icon={isFinalizadaConNovedad ? <WarningAmberIcon sx={{ fontSize: '13px !important', color: '#b45309 !important' }} /> : undefined}
+                            size="small"
+                            sx={{ height: 24, fontWeight: 800, fontSize: 10.5, ...rowEstadoChipSx }}
+                          />
+                        </Tooltip>
+                      </Box>
+
+                      <Box sx={{ display: { xs: 'none', md: 'flex' }, justifyContent: 'center', color: isExpanded ? '#1d4ed8' : '#64748b' }}>
+                        <KeyboardArrowDownIcon
+                          sx={{
+                            fontSize: 22,
+                            transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                            transition: 'transform 0.2s ease'
+                          }}
+                        />
+                      </Box>
+                    </Box>
+
+                    <Collapse in={isExpanded} timeout="auto" unmountOnExit>
+                      <Box sx={{ px: { xs: 1.5, md: 2.2 }, py: { xs: 1.5, md: 2 }, bgcolor: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
+                        {isFinalizadaConNovedad && (
+                          <Alert
+                            severity="warning"
+                            icon={<WarningAmberIcon fontSize="small" />}
+                            sx={{
+                              mb: 1.35,
+                              borderRadius: 2,
+                              py: 0.4,
+                              border: '1px solid #fcd34d',
+                              bgcolor: '#fffbeb',
+                              '& .MuiAlert-message': { fontSize: 12, color: '#78350f' }
+                            }}
+                          >
+                            <strong>Finalizada con novedad:</strong> Se registraron los seguimientos S1 y S2 con un avance total de{' '}
+                            <strong>{formatPercent(total)}</strong> (faltante <strong>{formatPercent(gapRemaining)}</strong>). Planeación y Efectividad puede ajustar o subsanar la valoración en cualquier momento desde su perfil.
+                          </Alert>
+                        )}
+                        {isOverachieved && (
+                          <Alert
+                            severity="info"
+                            icon={<TrendingUpIcon fontSize="small" />}
+                            sx={{
+                              mb: 1.35,
+                              borderRadius: 2,
+                              py: 0.4,
+                              border: '1px solid #6ee7b7',
+                              bgcolor: '#ecfdf5',
+                              '& .MuiAlert-icon': { color: '#059669' },
+                              '& .MuiAlert-message': { fontSize: 12, color: '#065f46' }
+                            }}
+                          >
+                            <strong>Sobrecumplimiento de meta ({formatPercent(total)}):</strong> Verificar y aumentar línea base de meta para próximas actividades.
+                          </Alert>
+                        )}
+                        <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                          <Chip
+                            size="small"
+                            icon={<EventNoteIcon sx={{ fontSize: '14px !important', color: '#1e40af !important' }} />}
+                            label={`Plazo: ${formatShortDateRange(row.starts_on, row.ends_on)}`}
+                            sx={{ height: 24, fontSize: 11, fontWeight: 800, bgcolor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
+                          />
+                          {row.macroactividad && row.macroactividad !== row.code && (
+                            <Chip
+                              size="small"
+                              label={`Macroactividad: ${row.macroactividad}`}
+                              sx={{ height: 24, fontSize: 11, fontWeight: 700, bgcolor: '#ffffff', color: '#334155', border: '1px solid #cbd5e1' }}
+                            />
+                          )}
+                          {row.tipo_indicador && row.tipo_indicador !== '—' && (
+                            <Chip
+                              size="small"
+                              label={`Tipo: ${row.tipo_indicador}`}
+                              sx={{ height: 24, fontSize: 11, fontWeight: 700, bgcolor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1' }}
+                            />
+                          )}
+                          <Chip
+                            size="small"
+                            label={`${row.dependencia || 'Dependencia'} · ${row.responsable || 'Responsable'}`}
+                            sx={{ height: 24, fontSize: 11, fontWeight: 700, bgcolor: '#ffffff', color: '#475569', border: '1px solid #cbd5e1' }}
+                          />
+                        </Stack>
+
+                        <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', lg: 'minmax(260px, 0.9fr) minmax(0, 1.5fr)' }, alignItems: 'stretch' }}>
+                          <Paper elevation={0} sx={{ p: 1.5, borderRadius: 2.5, bgcolor: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 1.1 }}>
+                            <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#1e40af', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                              Alineación Estratégica PED
+                            </Typography>
+                            <Box>
+                              <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#64748b', textTransform: 'uppercase' }}>
+                                Objetivo Estratégico
+                              </Typography>
+                              <Typography sx={{ mt: 0.25, fontSize: 12, lineHeight: 1.4, color: '#334155' }}>
+                                {row.objetivo_estrategico || '—'}
+                              </Typography>
+                            </Box>
+                            <Box>
+                              <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#64748b', textTransform: 'uppercase' }}>
+                                Lineamiento Estratégico
+                              </Typography>
+                              <Typography sx={{ mt: 0.25, fontSize: 12, lineHeight: 1.4, color: '#334155' }}>
+                                {row.lineamiento_estrategico || '—'}
+                              </Typography>
+                            </Box>
+                          </Paper>
+
+                          <Stack spacing={1.1}>
+                            <Paper elevation={0} sx={{ p: 1.4, borderRadius: 2.5, bgcolor: '#eff6ff', border: '1px solid #bfdbfe' }}>
+                              <Box sx={{ display: 'grid', gap: 1.2, gridTemplateColumns: { xs: '1fr', sm: '1.35fr 1fr' } }}>
+                                <Box>
+                                  <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                                    Indicador
+                                  </Typography>
+                                  <Typography sx={{ mt: 0.25, fontSize: 12.5, fontWeight: 800, color: '#0f172a', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+                                    {row.indicador || '—'}
+                                  </Typography>
+                                </Box>
+                                <Box>
+                                  <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                                    Meta
+                                  </Typography>
+                                  <Typography sx={{ mt: 0.25, fontSize: 12.5, fontWeight: 900, color: '#1e40af', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
+                                    {row.meta || '—'}
+                                  </Typography>
+                                </Box>
+                              </Box>
+                            </Paper>
+
+                            <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
+                              {[
+                                {
+                                  title: 'Seguimiento 1 (1 Ene - 31 Jul)',
+                                  value: ip,
+                                  tone: ipTone,
+                                  auto: false,
+                                  observation: row.observaciones_ip
+                                },
+                                {
+                                  title: 'Seguimiento 2 (1 Ago - 31 Dic)',
+                                  value: iip,
+                                  tone: iipTone,
+                                  auto: esAutoIip,
+                                  observation: row.observaciones_iip
+                                }
+                              ].map((cut) => (
+                                <Paper key={cut.title} elevation={0} sx={{ p: 1.25, borderRadius: 2.5, bgcolor: '#ffffff', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                                  <Typography sx={{ fontSize: 9.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase' }}>
+                                    {cut.title}{' '}
+                                    {cut.auto ? (
+                                      <Box component="span" sx={{ px: 0.5, py: 0.1, borderRadius: 1, bgcolor: '#3b82f6', color: '#ffffff', fontSize: 9 }}>
+                                        AUTO
+                                      </Box>
+                                    ) : null}
+                                  </Typography>
+                                  <Typography sx={{ fontSize: 20, fontWeight: 900, color: cut.tone.color, lineHeight: 1.1 }}>
+                                    {formatPercent(cut.value)}
+                                  </Typography>
+                                  <Box sx={{ height: 4, borderRadius: 99, bgcolor: '#e2e8f0', overflow: 'hidden' }}>
+                                    <Box sx={{ width: `${Math.min(Math.max(cut.value, 0), 100)}%`, height: '100%', bgcolor: cut.value > 0 ? cut.tone.color : '#e2e8f0' }} />
+                                  </Box>
+                                  <Typography
+                                    sx={{
+                                      mt: 0.3,
+                                      fontSize: 11.5,
+                                      lineHeight: 1.35,
+                                      color: cut.observation ? '#334155' : '#94a3b8',
+                                      fontStyle: cut.observation ? 'normal' : 'italic',
+                                      overflowWrap: 'anywhere'
+                                    }}
+                                  >
+                                    {cut.observation || 'Sin observaciones registradas'}
+                                  </Typography>
+                                </Paper>
+                              ))}
+
+                              <Paper elevation={0} sx={{ p: 1.25, borderRadius: 2.5, bgcolor: totalTone.bg, border: `1px solid ${totalTone.color}40`, display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                                <Typography sx={{ fontSize: 9.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase' }}>
+                                  Avance Total
+                                </Typography>
+                                <Typography sx={{ fontSize: 21, fontWeight: 900, color: totalTone.color, lineHeight: 1.1 }}>
+                                  {formatPercent(total)}
+                                </Typography>
+                                <Box sx={{ height: 4, borderRadius: 99, bgcolor: 'rgba(148,163,184,.25)', overflow: 'hidden' }}>
+                                  <Box sx={{ width: `${Math.min(Math.max(total, 0), 100)}%`, height: '100%', bgcolor: total > 0 ? totalTone.color : '#cbd5e1' }} />
+                                </Box>
+                                <Typography sx={{ mt: 0.3, fontSize: 11.5, fontWeight: 800, color: totalTone.color }}>
+                                  {total > 100
+                                    ? 'Verificar y aumentar línea base de meta para próximas actividades'
+                                    : total >= 100
+                                      ? 'Meta cumplida al 100%'
+                                      : isFinalizadaConNovedad
+                                        ? `Finalizada con novedad · Falta ${formatPercent(gapRemaining)}`
+                                        : `Falta ${formatPercent(gapRemaining)} para completar`}
+                                </Typography>
+                              </Paper>
+                            </Box>
+                          </Stack>
+                        </Box>
+                      </Box>
+                    </Collapse>
+                  </Paper>
+                );
+              })}
+            </Stack>
+          )}
+
+          {filteredAccordionRows.length > detailLimit && (
+            <Stack direction="row" spacing={1.2} justifyContent="center" flexWrap="wrap" sx={{ mt: 2 }}>
               <Button
                 variant="outlined"
-                onClick={() => setDetailLimit((prev) => prev + 24)}
+                onClick={() => setDetailLimit((prev) => prev + 100)}
                 sx={{ textTransform: 'none', fontWeight: 800, borderRadius: 999 }}
               >
-                {'Mostrar 24 indicadores más'}
+                {`Mostrar 100 más (${filteredAccordionRows.length - detailLimit} restantes)`}
+              </Button>
+              <Button
+                variant="text"
+                onClick={() => setDetailLimit(filteredAccordionRows.length)}
+                sx={{ textTransform: 'none', fontWeight: 800, borderRadius: 999 }}
+              >
+                {`Mostrar todas (${formatNumber(filteredAccordionRows.length)})`}
               </Button>
             </Stack>
           )}
@@ -1660,19 +2356,53 @@ function DependenciesTab({ dependencies = [], search = '', onSearchChange }) {
   );
 }
 
+const CLIENT_PREFETCH_TTL_MS = 10000;
+const LIVE_REFRESH_INTERVAL_MS = 15000;
+const PED_STATS_UPDATED_EVENT = 'siac:ped-statistics-updated';
+const PED_STATS_STORAGE_KEY = 'siac:ped-statistics-updated-at';
+
 const clientStatsCache = new Map();
 let inflightDefaultPromise = null;
 
+const getCachedEntry = (cacheKey) => {
+  const entry = clientStatsCache.get(cacheKey);
+  if (!entry) return null;
+  if (entry.data && typeof entry.fetchedAt === 'number') return entry;
+  return { data: entry, fetchedAt: 0 };
+};
+
+const setCachedEntry = (cacheKey, data) => {
+  clientStatsCache.set(cacheKey, { data, fetchedAt: Date.now() });
+};
+
+export const invalidatePedLiveStatisticsCache = () => {
+  clientStatsCache.clear();
+  inflightDefaultPromise = null;
+};
+
+if (typeof window !== 'undefined' && !window.__siacPedStatsListenerAttached) {
+  window.__siacPedStatsListenerAttached = true;
+  window.addEventListener(PED_STATS_UPDATED_EVENT, invalidatePedLiveStatisticsCache);
+  window.addEventListener('storage', (event) => {
+    if (event.key === PED_STATS_STORAGE_KEY) {
+      invalidatePedLiveStatisticsCache();
+    }
+  });
+}
+
 export const prefetchPedLiveStatistics = async () => {
-  if (clientStatsCache.has('default')) return clientStatsCache.get('default');
+  const cached = getCachedEntry('default');
+  if (cached && Date.now() - cached.fetchedAt < CLIENT_PREFETCH_TTL_MS) {
+    return cached.data;
+  }
   if (inflightDefaultPromise) return inflightDefaultPromise;
   inflightDefaultPromise = strategicPlanningService
     .getLiveStatistics({})
     .then((response) => {
       const data = response?.data || response;
       if (data?.plan?.id) {
-        clientStatsCache.set('default', data);
-        clientStatsCache.set(String(data.plan.id), data);
+        setCachedEntry('default', data);
+        setCachedEntry(String(data.plan.id), data);
       }
       return data;
     })
@@ -1683,81 +2413,15 @@ export const prefetchPedLiveStatistics = async () => {
   return inflightDefaultPromise;
 };
 
-function DynamicFieldsSummary({ rows = [], fields = [], isFiltered = false }) {
-  const summaries = useMemo(() => {
-    if (!isFiltered && fields.length && fields[0]?.filled_count !== undefined) {
-      return fields.map((field) => ({
-        ...field,
-        filled: field.filled_count || 0,
-        empty: field.empty_count || 0,
-        commonValues: (field.observed_values || []).slice(0, 3).map((v) => `${v.label} (${v.count})`)
-      }));
-    }
-    const directValue = (row, key) => ({
-      activity: row.actividad,
-      indicator: row.indicador,
-      target: row.meta,
-      strategic_objective: row.objetivo_estrategico,
-      strategic_guideline: row.lineamiento_estrategico,
-      guideline: row.lineamiento_estrategico,
-      macroactivity: row.macroactividad,
-      total_progress: row.avance_total,
-      progress_s1: row.avance_ip,
-      progress_s2: row.avance_iip
-    }[key]);
-    const isPresent = (value) => value !== null && value !== undefined && value !== '' && (!Array.isArray(value) || value.length > 0);
-
-    return fields.map((field) => {
-      const values = rows
-        .map((row) => row.campos_dinamicos?.[field.key] ?? directValue(row, field.key))
-        .filter(isPresent);
-      const frequencies = new Map();
-      values.flatMap((value) => Array.isArray(value) ? value : [value]).forEach((value) => {
-        const label = typeof value === 'object' ? JSON.stringify(value) : String(value);
-        frequencies.set(label, (frequencies.get(label) || 0) + 1);
-      });
-      const commonValues = Array.from(frequencies.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 3)
-        .map(([label, count]) => `${label} (${count})`);
-      return { ...field, filled: values.length, empty: Math.max(0, rows.length - values.length), commonValues };
-    });
-  }, [rows, fields, isFiltered]);
-
-  if (!summaries.length) return null;
-  return (
-    <Paper elevation={0} sx={{ mt: 3, borderRadius: 3, border: '1px solid #dbeafe', overflow: 'hidden' }}>
-      <Box sx={{ px: 2.5, py: 1.8, bgcolor: '#f8fbff', borderBottom: '1px solid #dbeafe' }}>
-        <Typography sx={{ fontWeight: 900, fontSize: 15.5, color: '#0f172a' }}>Cobertura de campos configurables del PED</Typography>
-      </Box>
-      <TableContainer sx={{ maxHeight: 430 }}>
-        <Table stickyHeader size="small">
-          <TableHead><TableRow><TableCell>Campo</TableCell><TableCell>Estado</TableCell><TableCell>Tipo</TableCell><TableCell align="right">Diligenciados</TableCell><TableCell align="right">Sin dato</TableCell><TableCell>Valores frecuentes</TableCell></TableRow></TableHead>
-          <TableBody>
-            {summaries.map((field) => (
-              <TableRow key={field.id || field.key} hover>
-                <TableCell><Typography fontWeight={800} fontSize={13.5}>{field.label}</Typography><Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{field.key}</Typography></TableCell>
-                <TableCell><Chip size="small" color={field.active === false ? 'default' : 'success'} label={field.active === false ? 'Histórico / desactivado' : 'Activo'} /></TableCell>
-                <TableCell>{field.data_type}</TableCell>
-                <TableCell align="right" sx={{ fontWeight: 800 }}>{formatNumber(field.filled)}</TableCell>
-                <TableCell align="right">{formatNumber(field.empty)}</TableCell>
-                <TableCell>{field.commonValues.length ? field.commonValues.join(' · ') : '—'}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    </Paper>
-  );
-}
-
 export default function PedLiveStatisticsDashboard({ onBack }) {
   const { enqueueSnackbar } = useSnackbar();
-  const initialCached = clientStatsCache.get('default') || null;
+  const initialCached = getCachedEntry('default')?.data || null;
 
   const [loading, setLoading] = useState(!initialCached);
   const [refreshing, setRefreshing] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [lastUpdated, setLastUpdated] = useState(() => (
+    initialCached?.generated_at ? new Date(initialCached.generated_at) : new Date()
+  ));
 
   const [availablePlans, setAvailablePlans] = useState(initialCached?.availablePlans || []);
   const [selectedPlanId, setSelectedPlanId] = useState('');
@@ -1774,52 +2438,152 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
     responsable: ''
   });
 
-  const loadStatistics = useCallback(async (isRefresh = false) => {
-    const cacheKey = selectedPlanId ? String(selectedPlanId) : 'default';
-    if (!isRefresh && clientStatsCache.has(cacheKey)) {
-      const cached = clientStatsCache.get(cacheKey);
-      setStatsData(cached);
-      if (cached?.availablePlans?.length) setAvailablePlans(cached.availablePlans);
-      setLoading(false);
+  const pendingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const prevNavRef = useRef({ tab: 'estadistica', segment: 'estadistico' });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadStatistics = useCallback(async (options = false) => {
+    const normalized = typeof options === 'boolean'
+      ? { isRefresh: options, silent: false, forceRefresh: options }
+      : { isRefresh: false, silent: false, forceRefresh: false, ...options };
+    const { isRefresh, silent, forceRefresh } = normalized;
+
+    if (pendingRef.current && !isRefresh && !forceRefresh) {
       return;
     }
 
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+    const cacheKey = selectedPlanId ? String(selectedPlanId) : 'default';
+    const cached = !isRefresh && !forceRefresh ? getCachedEntry(cacheKey)?.data : null;
+    if (cached && !silent) {
+      setStatsData(cached);
+      if (cached?.availablePlans?.length) setAvailablePlans(cached.availablePlans);
+      if (cached?.generated_at) setLastUpdated(new Date(cached.generated_at));
+      setLoading(false);
+    }
 
+    if (isRefresh) setRefreshing(true);
+    else if (!cached && !silent) setLoading(true);
+
+    pendingRef.current = true;
+    const requestSeq = ++requestSeqRef.current;
     try {
       const params = {};
       if (selectedPlanId) params.planId = selectedPlanId;
+      if (forceRefresh) params.forceRefresh = 'true';
 
       const response = await strategicPlanningService.getLiveStatistics(params);
       const data = response?.data || response;
+      if (!mountedRef.current || requestSeq !== requestSeqRef.current) return;
 
       if (data) {
-        clientStatsCache.set(cacheKey, data);
-        if (data.plan?.id) clientStatsCache.set(String(data.plan.id), data);
+        setCachedEntry(cacheKey, data);
+        if (data.plan?.id) setCachedEntry(String(data.plan.id), data);
       }
 
       setStatsData(data);
       if (data?.availablePlans?.length) {
         setAvailablePlans(data.availablePlans);
       }
-      setLastUpdated(new Date());
+      setLastUpdated(data?.generated_at ? new Date(data.generated_at) : new Date());
 
       if (isRefresh) {
         enqueueSnackbar('Datos de monitoreo estadístico actualizados.', { variant: 'success' });
       }
     } catch (err) {
+      if (!mountedRef.current || requestSeq !== requestSeqRef.current) return;
       console.error('Error loading PED live statistics:', err);
-      enqueueSnackbar('No se pudo cargar el Tablero de Control Estratégico.', { variant: 'error' });
+      if (!silent) {
+        enqueueSnackbar('No se pudo cargar el Tablero de Control Estratégico.', { variant: 'error' });
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestSeq === requestSeqRef.current) {
+        pendingRef.current = false;
+      }
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [selectedPlanId, enqueueSnackbar]);
 
   useEffect(() => {
     loadStatistics();
   }, [loadStatistics]);
+
+  useEffect(() => {
+    const refreshSilent = (forceRefresh = false) => {
+      if (!forceRefresh && (document.hidden || document.visibilityState === 'hidden')) return;
+      loadStatistics({ silent: true, forceRefresh });
+    };
+    const onFocus = () => refreshSilent(true);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshSilent(true);
+    };
+    const onStatsUpdated = () => refreshSilent(true);
+    const onStorage = (event) => {
+      if (event.key === PED_STATS_STORAGE_KEY) refreshSilent(true);
+    };
+
+    const timer = window.setInterval(() => refreshSilent(false), LIVE_REFRESH_INTERVAL_MS);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener(PED_STATS_UPDATED_EVENT, onStatsUpdated);
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener(PED_STATS_UPDATED_EVENT, onStatsUpdated);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [loadStatistics]);
+
+  useEffect(() => {
+    const prev = prevNavRef.current;
+    const segmentChanged = prev.segment !== segment;
+    const returnedToGeneralStats = prev.tab !== tab && tab === 'estadistica';
+    prevNavRef.current = { tab, segment };
+    if (segmentChanged || returnedToGeneralStats) {
+      loadStatistics({ silent: true, forceRefresh: true });
+    }
+  }, [tab, segment, loadStatistics]);
+
+  useEffect(() => {
+    const rawRows = statsData?.rows;
+    if (!Array.isArray(rawRows)) return;
+    setFilters((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      if (next.anio) {
+        const yearExists = rawRows.some((r) => String(r.anio || '') === String(next.anio));
+        if (!yearExists) {
+          next.anio = '';
+          changed = true;
+        }
+      }
+      const curDep = next.dependencia || next.responsable;
+      if (curDep) {
+        const depExists = rawRows.some(
+          (r) => r.dependencia === curDep || r.plan_title === curDep || r.responsable === curDep
+        );
+        if (!depExists) {
+          next.dependencia = '';
+          next.responsable = '';
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [statsData?.rows]);
 
   // Filtro de filas instantáneo en memoria
   const filteredRows = useMemo(() => {
@@ -1834,10 +2598,10 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
   }, [statsData?.rows, filters]);
 
   const deferredRows = useDeferredValue(filteredRows);
+  const hasActiveFilter = Boolean(filters.anio || filters.dependencia || filters.responsable);
   const metrics = useMemo(() => {
     const computed = buildMetrics(deferredRows);
-    const hasFilter = Boolean(filters.anio || filters.dependencia || filters.responsable);
-    if (!deferredRows.length && statsData?.kpis && !hasFilter) {
+    if (!deferredRows.length && statsData?.kpis && !hasActiveFilter) {
       return {
         ...computed,
         totalObjetivos: statsData.kpis.totalObjetivos || 0,
@@ -1847,7 +2611,7 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
       };
     }
     return computed;
-  }, [deferredRows, statsData?.kpis, filters.anio, filters.dependencia, filters.responsable]);
+  }, [deferredRows, statsData?.kpis, hasActiveFilter]);
 
   // Opciones bidireccionales para el filtro de Vigencia / Año
   const availableYears = useMemo(() => {
@@ -1930,7 +2694,7 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
         ['Fecha de exportación', new Date().toLocaleString('es-CO')],
         ['Filtro Año', filters.anio || 'Todos los años'],
         ['Filtro Plan de Acción / Dependencia', filters.dependencia || filters.responsable || 'Todas las dependencias'],
-        ['Ejecución General', `${metrics.ejecucionGeneral}%`],
+        ['Ejecución General', formatPercent(metrics.ejecucionGeneral || 0)],
         [],
         ['AÑO', 'DEPENDENCIA', 'RESPONSABLE', 'OBJETIVO', 'LINEAMIENTO', 'MACROACTIVIDAD', 'ACTIVIDAD / INDICADOR', 'META', 'AVANCE IP (%)', 'AVANCE IIP (%)', 'AVANCE TOTAL (%)', 'ESTADO']
       ];
@@ -1966,7 +2730,7 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
           dep.planCodes?.join(', ') || '—',
           dep.responsible || '—',
           dep.activitiesCount,
-          `${dep.avgProgress}%`
+          formatPercent(dep.avgProgress || 0)
         ]);
       });
       const wsDep = XLSXStyle.utils.aoa_to_sheet(depRows);
@@ -1999,7 +2763,13 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
               {...params}
               label="Plan de Acción / Dependencia"
               placeholder="Selecciona una dependencia o plan"
-              helperText={filters.dependencia || filters.responsable ? 'Filtro aplicado' : 'Todas las dependencias'}
+              helperText={
+                filters.dependencia || filters.responsable
+                  ? 'Filtro aplicado'
+                  : tab === 'planes' && !hasActiveFilter
+                    ? 'Selecciona una dependencia o un año'
+                    : 'Todas las dependencias'
+              }
             />
           )}
         />
@@ -2018,7 +2788,13 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
               {...params}
               label="Vigencia / Año"
               placeholder="Selecciona el año"
-              helperText={filters.anio ? 'Filtro aplicado' : 'Todos los años del PED'}
+              helperText={
+                filters.anio
+                  ? 'Filtro aplicado'
+                  : tab === 'planes' && !hasActiveFilter
+                    ? 'Requerido si no seleccionas dependencia'
+                    : 'Todos los años del PED'
+              }
             />
           )}
         />
@@ -2027,8 +2803,16 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
       <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mt: 1.5, flexWrap: 'wrap' }}>
         <Chip icon={<CalendarMonthIcon />} label={`Años disponibles: ${availableYears.length}`} sx={{ bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 800 }} />
         <Chip label={`Planes / Dependencias: ${availableDependencias.length}`} sx={{ bgcolor: '#eff6ff', color: '#1d4ed8', fontWeight: 800 }} />
-        <Chip label={`Registros filtrados: ${formatNumber(filteredRows.length)}`} sx={{ bgcolor: '#f0fdf4', color: '#15803d', fontWeight: 800 }} />
-        {(filters.anio || filters.dependencia || filters.responsable) && (
+        {tab === 'planes' && !hasActiveFilter ? (
+          <Chip
+            icon={<WarningAmberIcon sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
+            label="Selecciona al menos un filtro"
+            sx={{ bgcolor: '#fffbeb', color: '#b45309', border: '1px solid #fcd34d', fontWeight: 800 }}
+          />
+        ) : (
+          <Chip label={`Registros filtrados: ${formatNumber(filteredRows.length)}`} sx={{ bgcolor: '#f0fdf4', color: '#15803d', fontWeight: 800 }} />
+        )}
+        {hasActiveFilter && (
           <Button startIcon={<FilterAltOffIcon />} onClick={handleResetFilters} sx={{ textTransform: 'none', fontWeight: 800 }}>
             Limpiar filtros
           </Button>
@@ -2429,16 +3213,17 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
 
             <Box sx={{ mt: tab !== 'seguimiento' && tab !== 'dependencias' ? 3 : 0 }}>
               {tab === 'estadistica' && (
-                <>
-                  <EstadisticaTab rows={deferredRows} metrics={metrics} />
-                  <DynamicFieldsSummary
-                    rows={deferredRows}
-                    fields={statsData?.fieldDefinitions || []}
-                    isFiltered={Boolean(filters.anio || filters.dependencia || filters.responsable)}
-                  />
-                </>
+                <EstadisticaTab rows={deferredRows} metrics={metrics} />
               )}
-              {tab === 'planes' && <PlanesAccionTab rows={deferredRows} />}
+              {tab === 'planes' && (
+                <PlanesAccionTab
+                  rows={deferredRows}
+                  filterKey={`${filters.anio}|${filters.dependencia}|${filters.responsable}`}
+                  hasActiveFilter={hasActiveFilter}
+                  availableYears={availableYears}
+                  onSelectYear={(year) => handleFilterChange('anio', year)}
+                />
+              )}
               {tab === 'seguimiento' && (
                 <SeguimientoTabV2
                   rows={deferredRows}

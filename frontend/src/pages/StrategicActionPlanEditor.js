@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import strategicPlanningService from '../services/strategicPlanningService';
 import InstitutionalPolicyActivityField from '../components/InstitutionalPolicyActivityField';
 import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, calculateIndicatorFulfillment, calculateOverallFulfillment, filterEvidencesByIndicator } from '../utils/actionPlanIndicators';
+import { getActionPlanProgressTone } from '../utils/actionPlanTrafficLight';
 import ActionPlanIndicatorFields, { resolveIndicatorValues } from '../components/ActionPlanIndicatorFields';
 import ActivityPreviousValue from '../components/ActivityPreviousValue';
 import OfficialWorkbookVersions from '../components/OfficialWorkbookVersions';
@@ -1163,13 +1164,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       } else if (it.current_progress !== undefined && it.current_progress !== null) {
         itProgress = Number(it.current_progress || 0);
       }
-      totalProgressSum += itProgress;
+      totalProgressSum += Math.min(100, Math.max(0, itProgress));
       if (itProgress >= 100) {
         completedActivities += 1;
       }
     });
 
-    const avgProgress = totalActivities > 0 ? (totalProgressSum / totalActivities).toFixed(1) : '0.0';
+    const avgNumeric = totalActivities > 0 ? Number((totalProgressSum / totalActivities).toFixed(2)) : 0;
+    const avgProgress = avgNumeric.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const pendingActivities = Math.max(0, totalActivities - completedActivities);
 
     return {
@@ -7159,6 +7161,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             const indicators = getActiveIndicators(it);
                             const indCount = indicators.length;
                             const overallProg = calculateOverallFulfillment(it, periods);
+                            const overallTone = getActionPlanProgressTone(overallProg);
                             const isEvenActivity = idx % 2 === 0;
                             const activityBg = isEvenActivity ? '#ffffff' : '#f8fafc';
 
@@ -7270,10 +7273,10 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                 height: 20,
                                                 fontSize: 10,
                                                 fontWeight: 800,
-                                                bgcolor: overallProg >= 100 ? '#dcfce7' : (overallProg > 0 ? '#fef3c7' : '#f1f5f9'),
-                                                color: overallProg >= 100 ? '#15803d' : (overallProg > 0 ? '#b45309' : '#64748b'),
+                                                bgcolor: overallTone.bg,
+                                                color: overallTone.color,
                                                 border: '1px solid',
-                                                borderColor: overallProg >= 100 ? '#86efac' : (overallProg > 0 ? '#fde68a' : '#cbd5e1')
+                                                borderColor: overallTone.border
                                               }}
                                             />
                                           </Tooltip>
@@ -7339,6 +7342,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                     const prog = getIndicatorProgress(it, p.id, ind.kind);
                                     const obs = getIndicatorObservations(it, p.id, ind.kind);
                                     const applies = isPeriodApplicableToItem(it, p);
+                                    const progTone = getActionPlanProgressTone(prog);
                                     return (
                                       <TableCell key={p.id} align="center" sx={{ verticalAlign: 'middle', py: 1.2, px: 0.5, bgcolor: activityBg, borderBottom: cellBorderBottom, borderRight: '1px solid #e2e8f0' }}>
                                         {prog !== null ? (
@@ -7351,8 +7355,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                 fontSize: 11.5,
                                                 height: 24,
                                                 borderRadius: 1,
-                                                bgcolor: prog >= 100 ? '#dcfce7' : (prog > 0 ? '#fef3c7' : '#f1f5f9'),
-                                                color: prog >= 100 ? '#15803d' : (prog > 0 ? '#b45309' : '#64748b')
+                                                bgcolor: progTone.bg,
+                                                color: progTone.color,
+                                                border: `1px solid ${progTone.border}`
                                               }}
                                             />
                                           </Tooltip>
@@ -7401,7 +7406,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                       }}
                                     >
                                       {overallProg !== null && overallProg > 100 ? (
-                                        <Tooltip title={`Sobrecumplimiento (${overallProg}%). Superó el 100% de la meta.`} arrow>
+                                        <Tooltip title={`Sobrecumplimiento (${overallProg}%). Verificar y aumentar línea base de meta para próximas actividades.`} arrow>
                                           <Stack alignItems="center" spacing={0.3}>
                                             <Chip
                                               size="small"
@@ -7420,7 +7425,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                               }}
                                             />
                                             <Typography sx={{ fontSize: 9.5, fontWeight: 800, color: '#b45309', lineHeight: 1.1 }}>
-                                              Revisar meta
+                                              Aumentar línea base
                                             </Typography>
                                             {indCount > 1 && (
                                               <Typography sx={{ fontSize: 9, color: '#64748b', fontWeight: 700 }}>
@@ -7434,23 +7439,23 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                           <Stack alignItems="center" spacing={0.3}>
                                             <Chip
                                               size="small"
-                                              icon={<CheckCircle sx={{ fontSize: '14px !important', color: '#16a34a !important' }} />}
+                                              icon={<CheckCircle sx={{ fontSize: '14px !important', color: '#059669 !important' }} />}
                                               label="100%"
                                               sx={{
                                                 fontWeight: 850,
                                                 fontSize: 11.5,
                                                 height: 24,
                                                 borderRadius: 1.2,
-                                                bgcolor: '#dcfce7',
-                                                color: '#15803d',
-                                                border: '1px solid #86efac'
+                                                bgcolor: '#d1fae5',
+                                                color: '#059669',
+                                                border: '1px solid #6ee7b7'
                                               }}
                                             />
-                                            <Typography sx={{ fontSize: 9.5, fontWeight: 750, color: '#15803d', lineHeight: 1.1 }}>
+                                            <Typography sx={{ fontSize: 9.5, fontWeight: 750, color: '#059669', lineHeight: 1.1 }}>
                                               Completada
                                             </Typography>
                                             {indCount > 1 && (
-                                              <Typography sx={{ fontSize: 9, color: '#16a34a', fontWeight: 700 }}>
+                                              <Typography sx={{ fontSize: 9, color: '#059669', fontWeight: 700 }}>
                                                 Promedio ({indCount} ind.)
                                               </Typography>
                                             )}
@@ -7467,16 +7472,16 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                 fontSize: 11.5,
                                                 height: 24,
                                                 borderRadius: 1.2,
-                                                bgcolor: '#fffbeb',
-                                                color: '#b45309',
-                                                border: '1px solid #fde68a'
+                                                bgcolor: overallTone.bg,
+                                                color: overallTone.color,
+                                                border: `1px solid ${overallTone.border}`
                                               }}
                                             />
-                                            <Typography sx={{ fontSize: 9.5, fontWeight: 750, color: '#b45309', lineHeight: 1.1 }}>
+                                            <Typography sx={{ fontSize: 9.5, fontWeight: 750, color: overallTone.color, lineHeight: 1.1 }}>
                                               Falta {Number((100 - overallProg).toFixed(0))}%
                                             </Typography>
                                             {indCount > 1 && (
-                                              <Typography sx={{ fontSize: 9, color: '#b45309', fontWeight: 700 }}>
+                                              <Typography sx={{ fontSize: 9, color: overallTone.color, fontWeight: 700 }}>
                                                 Promedio ({indCount} ind.)
                                               </Typography>
                                             )}

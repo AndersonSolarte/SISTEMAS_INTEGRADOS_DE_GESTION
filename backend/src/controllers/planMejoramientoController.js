@@ -1236,6 +1236,7 @@ const syncLinkedActionPlansTracking = async (plan, req) => {
       custom.pm_tracking_signatures = signatures;
       const results = await StrategicMonitoringResult.findAll({ where: { action_item_id: actionItem.id, deleted_at: null } });
       await actionItem.update({ custom_values: custom, ...(indicatorsChanged ? { indicator: custom.indicator } : {}), ...(typeChanged ? { indicator_type: act.tipoIndicador } : {}), ...(changed ? { current_progress: fulfillment(results) } : {}), updated_by: req.user.id });
+      require('../services/strategicPlanningStatsService').invalidateStatsCache();
       syncSinglePlanOfficialWorkbook(actionItem.action_plan_id).catch((err) => console.warn('[Workbook sync]', err.message));
     }
   }
@@ -1754,6 +1755,7 @@ const linkActivityToActionPlan = async (req, res) => {
 
     await plan.update({ contenido: content, actualizado_por: req.user.id });
 
+    require('../services/strategicPlanningStatsService').invalidateStatsCache();
     syncSinglePlanOfficialWorkbook(actionPlan.id).catch((err) =>
       console.warn('[Sync Official Workbook warning]:', err.message)
     );
@@ -1979,6 +1981,7 @@ const unlinkActivityFromActionPlan = async (req, res) => {
       await plan.update({ contenido: content, actualizado_por: req.user.id }, { transaction });
       return activity;
     });
+    require('../services/strategicPlanningStatsService').invalidateStatsCache();
     if (syncPlanId) syncSinglePlanOfficialWorkbook(syncPlanId).catch(() => {});
     return res.json({ success: true, message: 'Actividad desvinculada del Plan de Accion', data: detached });
   } catch (error) {

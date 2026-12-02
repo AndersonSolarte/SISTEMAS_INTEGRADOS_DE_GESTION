@@ -399,6 +399,7 @@ const performLegacyReconciliation = async ({ planCode = null } = {}) => {
   } catch (errSync) {
     console.warn('[legacy-reconcile] Warning sincronizando líderes faltantes:', errSync.message);
   }
+  require('./strategicPlanningStatsService').invalidateStatsCache();
   return { plans: migratedPlans, items: migratedItems };
 };
 

@@ -224,94 +224,121 @@ const saveActionItem = async ({ req, actionPlan, payload, item = null, transacti
   return item;
 });
 
-const upsertMonitoring = async ({ req, actionItem, periodId, payload }) => sequelize.transaction(async (transaction) => {
-  const canManageObservations = ['administrador', 'planeacion_efectividad'].includes(req.user?.role);
-  const hasObservation = Object.prototype.hasOwnProperty.call(payload, 'observations');
-  if (hasObservation && !canManageObservations) {
-    throw Object.assign(new Error('Solo Administrador y Planeación y Efectividad pueden editar o eliminar el concepto oficial.'), { statusCode: 403 });
-  }
-  const [result, created] = await StrategicMonitoringResult.findOrCreate({
-    where: { action_item_id: actionItem.id, monitoring_period_id: periodId },
-    defaults: { action_item_id: actionItem.id, monitoring_period_id: periodId, created_by: req.user.id },
-    transaction
-  });
-  const previous = created ? null : result.toJSON();
-  const custom = { ...(actionItem.custom_values || {}) };
-  if (hasObservation) {
-    custom.official_observations = { ...(custom.official_observations || {}), [periodId]: {
-      text: payload.observations || '', updated_by: req.user.id, updated_at: new Date().toISOString()
-    } };
-  }
-  if (!created && hasObservation && Object.keys(payload).length === 1) {
-    await result.update({ observations: payload.observations || null,
-      version: Number(result.version || 1) + 1, updated_by: req.user.id }, { transaction });
-    await actionItem.update({ custom_values: custom }, { transaction });
-    await audit(req, 'monitoring.observation.update', 'monitoring_result', result.id, previous,
-      result.toJSON(), payload.observations ? 'Corrección del concepto oficial' : 'Eliminación del concepto oficial', transaction);
-    return result;
-  }
-  const isPlanningStaff = ['administrador', 'planeacion_estrategica', 'planeacion_efectividad'].includes(req.user?.role);
-  let progress = isPlanningStaff && payload.physical_progress !== undefined && payload.physical_progress !== ''
-    ? Math.max(0, Math.min(999, Number(payload.physical_progress || 0)))
-    : Number(result.physical_progress || 0);
-
-
-  if (isPlanningStaff && payload.indicators_progress && typeof payload.indicators_progress === 'object') {
-    const { getActiveIndicators } = require('./actionPlanIndicators');
-    let activeIndicators = getActiveIndicators(actionItem);
-    const configured = ['Resultado', 'Logro', 'Impacto'].some((kind) => custom[`indicador${kind}Activo`] !== undefined || Boolean(custom[`indicador${kind}`]));
-    if (!configured && !actionItem.indicator && !custom.indicator && activeIndicators[0]?.kind === 'principal') {
-      activeIndicators = [...new Set(Object.keys(payload.indicators_progress).map((key) => key.toLowerCase()).filter((key) => ['resultado', 'logro', 'impacto', 'principal'].includes(key)))].map((kind) => ({ kind }));
+const upsertMonitoring = async ({ req, actionItem, periodId, period = null, payload }) => {
+  const saved = await sequelize.transaction(async (transaction) => {
+    const canManageObservations = ['administrador', 'planeacion_efectividad'].includes(req.user?.role);
+    const hasObservation = Object.prototype.hasOwnProperty.call(payload, 'observations');
+    if (hasObservation && !canManageObservations) {
+      throw Object.assign(new Error('Solo Administrador y Planeación y Efectividad pueden editar o eliminar el concepto oficial.'), { statusCode: 403 });
     }
-    const totalCount = activeIndicators.length || 1;
-    let sumScores = 0;
-    let anyScore = false;
-    for (const ind of activeIndicators) {
-      const v = Object.entries(payload.indicators_progress).find(([key]) => key.toLowerCase() === ind.kind)?.[1];
-      const prog = typeof v === 'object' ? Number(v?.progress) : Number(v);
-      if (Number.isFinite(prog)) {
-        sumScores += Math.min(100, Math.max(0, prog));
-        anyScore = true;
+    const [result, created] = await StrategicMonitoringResult.findOrCreate({
+      where: { action_item_id: actionItem.id, monitoring_period_id: periodId },
+      defaults: { action_item_id: actionItem.id, monitoring_period_id: periodId, created_by: req.user.id },
+      transaction
+    });
+    const previous = created ? null : result.toJSON();
+    const custom = { ...(actionItem.custom_values || {}) };
+    if (hasObservation) {
+      custom.official_observations = { ...(custom.official_observations || {}), [periodId]: {
+        text: payload.observations || '', updated_by: req.user.id, updated_at: new Date().toISOString()
+      } };
+    }
+    if (!created && hasObservation && Object.keys(payload).length === 1) {
+      if (period?.position) {
+        custom[`observations_s${period.position}`] = payload.observations || '';
+      }
+      await result.update({ observations: payload.observations || null,
+        version: Number(result.version || 1) + 1, updated_by: req.user.id }, { transaction });
+      await actionItem.update({ custom_values: custom }, { transaction });
+      await audit(req, 'monitoring.observation.update', 'monitoring_result', result.id, previous,
+        result.toJSON(), payload.observations ? 'Corrección del concepto oficial' : 'Eliminación del concepto oficial', transaction);
+      return result;
+    }
+    const isPlanningStaff = ['administrador', 'planeacion_estrategica', 'planeacion_efectividad'].includes(req.user?.role);
+    let progress = isPlanningStaff && payload.physical_progress !== undefined && payload.physical_progress !== ''
+      ? Math.max(0, Math.min(999, Number(payload.physical_progress || 0)))
+      : Number(result.physical_progress || 0);
+
+
+    if (isPlanningStaff && payload.indicators_progress && typeof payload.indicators_progress === 'object') {
+      const { getActiveIndicators } = require('./actionPlanIndicators');
+      let activeIndicators = getActiveIndicators(actionItem);
+      const configured = ['Resultado', 'Logro', 'Impacto'].some((kind) => custom[`indicador${kind}Activo`] !== undefined || Boolean(custom[`indicador${kind}`]));
+      if (!configured && !actionItem.indicator && !custom.indicator && activeIndicators[0]?.kind === 'principal') {
+        activeIndicators = [...new Set(Object.keys(payload.indicators_progress).map((key) => key.toLowerCase()).filter((key) => ['resultado', 'logro', 'impacto', 'principal'].includes(key)))].map((kind) => ({ kind }));
+      }
+      const totalCount = activeIndicators.length || 1;
+      let sumScores = 0;
+      let anyScore = false;
+      for (const ind of activeIndicators) {
+        const v = Object.entries(payload.indicators_progress).find(([key]) => key.toLowerCase() === ind.kind)?.[1];
+        const prog = typeof v === 'object' ? Number(v?.progress) : Number(v);
+        if (Number.isFinite(prog)) {
+          sumScores += Math.min(100, Math.max(0, prog));
+          anyScore = true;
+        }
+      }
+      if (anyScore && isPlanningStaff) {
+        progress = Number((sumScores / totalCount).toFixed(1));
+      }
+      custom.monitoring_indicators = {
+        ...(custom.monitoring_indicators || {}),
+        [periodId]: payload.indicators_progress
+      };
+    }
+    await result.update({
+      physical_progress: progress,
+      achieved_value: Object.prototype.hasOwnProperty.call(payload, 'achieved_value')
+        ? (payload.achieved_value || null) : result.achieved_value,
+      observations: canManageObservations && hasObservation
+        ? (payload.observations || null) : result.observations,
+      traffic_light: isPlanningStaff ? (payload.traffic_light || result.traffic_light) : result.traffic_light,
+      status: isPlanningStaff && payload.status ? payload.status : (result.status === 'approved' ? 'approved' : 'submitted'),
+      version: created ? 1 : Number(result.version || 1) + 1,
+      updated_by: req.user.id
+    }, { transaction });
+    const rows = await StrategicMonitoringResult.findAll({ where: { action_item_id: actionItem.id, deleted_at: null }, transaction });
+    const validRows = rows.filter((row) => !row.deleted_at);
+    const sumProgress = validRows.reduce((sum, row) => sum + Number(row.physical_progress || 0), 0);
+    const linked = Boolean(actionItem.custom_values?.pm_plan_id || actionItem.custom_values?.source_module === 'plan_mejoramiento');
+    const currentProgress = linked
+      ? fulfillment(validRows)
+      : Number(Math.max(0, Math.min(999, sumProgress)).toFixed(2));
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const periodIds = Array.from(new Set(validRows.map((r) => r.monitoring_period_id).filter(Boolean)));
+    let periods = period ? [period] : [];
+    const missingPeriodIds = periodIds.filter((id) => !periods.some((p) => String(p.id) === String(id)));
+    if (linked || (missingPeriodIds.length > 0 && missingPeriodIds.every((id) => uuidRegex.test(String(id))))) {
+      const queried = await StrategicMonitoringPeriod.findAll({
+        where: { id: { [Op.in]: periodIds } },
+        transaction
+      });
+      periods = queried.length ? queried : periods;
+    }
+    for (const row of validRows) {
+      const matchedPeriod = periods.find((p) => String(p.id) === String(row.monitoring_period_id));
+      if (matchedPeriod?.position) {
+        custom[`progress_s${matchedPeriod.position}`] = linked
+          ? clampProgress(row.physical_progress)
+          : Number(Math.max(0, Math.min(999, Number(row.physical_progress || 0))).toFixed(2));
+        custom[`observations_s${matchedPeriod.position}`] = row.observations || '';
       }
     }
-    if (anyScore && isPlanningStaff) {
-      progress = Number((sumScores / totalCount).toFixed(1));
+    if (linked) {
+      const currentPeriod = periods.find((p) => String(p.id) === String(periodId));
+      if (currentPeriod) {
+        const cutDate = payload.fechaSeguimiento || payload.cut_date || String(currentPeriod.ends_on || '').slice(0, 10);
+        custom.pm_monitoring_dates = { ...(custom.pm_monitoring_dates || {}), [currentPeriod.position]: cutDate };
+      }
     }
-    custom.monitoring_indicators = {
-      ...(custom.monitoring_indicators || {}),
-      [periodId]: payload.indicators_progress
-    };
-  }
-  await result.update({
-    physical_progress: progress,
-    achieved_value: Object.prototype.hasOwnProperty.call(payload, 'achieved_value')
-      ? (payload.achieved_value || null) : result.achieved_value,
-    observations: canManageObservations && hasObservation
-      ? (payload.observations || null) : result.observations,
-    traffic_light: isPlanningStaff ? (payload.traffic_light || result.traffic_light) : result.traffic_light,
-    status: isPlanningStaff && payload.status ? payload.status : (result.status === 'approved' ? 'approved' : 'submitted'),
-    version: created ? 1 : Number(result.version || 1) + 1,
-    updated_by: req.user.id
-  }, { transaction });
-  const rows = await StrategicMonitoringResult.findAll({ where: { action_item_id: actionItem.id, deleted_at: null }, transaction });
-  const average = rows.length ? rows.reduce((sum, row) => sum + Number(row.physical_progress || 0), 0) / rows.length : 0;
-  const linked = actionItem.custom_values?.pm_plan_id || actionItem.custom_values?.source_module === 'plan_mejoramiento';
-  let currentProgress = average;
-  if (linked) {
-    const periods = await StrategicMonitoringPeriod.findAll({ where: { id: { [Op.in]: rows.map((r) => r.monitoring_period_id) } }, transaction });
-    currentProgress = fulfillment(rows);
-    const period = periods.find((p) => String(p.id) === String(periodId));
-    if (period) {
-      custom[`progress_s${period.position}`] = clampProgress(progress);
-      custom[`observations_s${period.position}`] = result.observations || '';
-      const cutDate = payload.fechaSeguimiento || payload.cut_date || String(period.ends_on || '').slice(0, 10);
-      custom.pm_monitoring_dates = { ...(custom.pm_monitoring_dates || {}), [period.position]: cutDate };
-    }
-  }
-  await actionItem.update({ current_progress: currentProgress, custom_values: custom, updated_by: req.user.id }, { transaction });
-  await audit(req, 'monitoring.upsert', 'monitoring_result', result.id, previous, result.toJSON(), payload.justification, transaction);
-  return result;
-});
+    custom.total_progress = currentProgress;
+    await actionItem.update({ current_progress: currentProgress, custom_values: custom, updated_by: req.user.id }, { transaction });
+    await audit(req, 'monitoring.upsert', 'monitoring_result', result.id, previous, result.toJSON(), payload.justification, transaction);
+    return result;
+  });
+  require('./strategicPlanningStatsService').invalidateStatsCache();
+  return saved;
+};
 
 const findActionPlans = async ({ year, termId, status, catalogItemId, includeItems = false, reconcileLegacy = false } = {}) => {
   if (reconcileLegacy) {

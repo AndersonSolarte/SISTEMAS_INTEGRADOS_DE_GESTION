@@ -13,6 +13,13 @@ router.use((req, res, next) => {
   require('../services/actionPlanChatPrivacy').protectChatMetadata(req.body);
   const originalJson = res.json.bind(res);
   res.json = payload => originalJson(require('../services/actionPlanChatPrivacy').filterChatPayload(payload, req.user));
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) {
+        require('../services/strategicPlanningStatsService').invalidateStatsCache();
+      }
+    });
+  }
   next();
 });
 router.get('/bootstrap', permit(), c.bootstrap);

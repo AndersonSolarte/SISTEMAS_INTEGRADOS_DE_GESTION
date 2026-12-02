@@ -9,6 +9,8 @@ const {
   StrategicActionItem,
   StrategicFieldDefinition,
   StrategicElement,
+  StrategicMonitoringPeriod,
+  StrategicMonitoringResult,
   User
 } = require('../models');
 
@@ -19,17 +21,206 @@ const percent = (value) => {
   return numeric > 0 && numeric <= 1 ? Number((numeric * 100).toFixed(2)) : Number(numeric.toFixed(2));
 };
 
+const directPercent = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return null;
+  return Number(numeric.toFixed(2));
+};
+
+const capStatisticalPercent = (value) => Math.min(100, Math.max(0, Number(directPercent(value) || 0)));
+
 const resolveEstado = (val) => {
-  const p = percent(val);
+  const p = directPercent(val);
   if (p === null) return 'Sin dato';
   if (p <= 0) return 'Sin iniciar';
-  if (p >= 99.5) return 'Completado';
+  if (p >= 100) return 'Completado';
   return 'En ejecución';
 };
 
-// Caché en memoria de corta duración (30s) para respuestas instantáneas
+// Caché en memoria de corta duración (15s), invalidada tras cada escritura
 const statsCache = new Map();
-const STATS_CACHE_TTL_MS = 30 * 1000;
+const STATS_CACHE_TTL_MS = 15 * 1000;
+
+const invalidateStatsCache = () => {
+  statsCache.clear();
+};
+
+const resolveMonitoringPeriodSlot = (period) => {
+  if (!period) return null;
+  const pos = Number(period.position);
+  const code = String(period.code || '').trim().toUpperCase();
+  if (pos === 1 || code === 'S1') return 1;
+  if (pos === 2 || code === 'S2') return 2;
+  return Number.isFinite(pos) ? pos : null;
+};
+
+const resolveItemMonitoringProgress = (item, itemResults = [], periodById = new Map()) => {
+  const custom = item?.custom_values || {};
+  const validResults = (itemResults || []).filter(
+    (r) => !r.deleted_at && r.physical_progress !== null && r.physical_progress !== undefined && r.physical_progress !== ''
+  );
+
+  let s1Result = null;
+  let s2Result = null;
+  for (const resRow of validResults) {
+    const period = periodById.get(String(resRow.monitoring_period_id));
+    const slot = resolveMonitoringPeriodSlot(period);
+    if (slot === 1 && !s1Result) s1Result = resRow;
+    else if (slot === 2 && !s2Result) s2Result = resRow;
+  }
+
+  const hasLiveMonitoring = validResults.some((r) => String(r.status || '').toLowerCase() !== 'imported');
+  const customS1 = percent(custom.progress_s1);
+  const customS2 = percent(custom.progress_s2);
+
+  if (hasLiveMonitoring) {
+    const avanceIp = s1Result ? directPercent(s1Result.physical_progress) : customS1;
+    const avanceIip = s2Result ? directPercent(s2Result.physical_progress) : customS2;
+    const resultsSum = validResults.reduce((acc, r) => acc + (directPercent(r.physical_progress) || 0), 0);
+    const extraS1 = !s1Result && avanceIp !== null ? avanceIp : 0;
+    const extraS2 = !s2Result && avanceIip !== null ? avanceIip : 0;
+    const linked = Boolean(custom.pm_plan_id || custom.source_module === 'plan_mejoramiento');
+    const rawTotal = Number(Math.max(0, resultsSum + extraS1 + extraS2).toFixed(2));
+    const avanceTotal = linked ? Math.min(100, rawTotal) : rawTotal;
+    return { avanceIp, avanceIip, avanceTotal };
+  }
+
+  const avanceIp = customS1 !== null ? customS1 : (s1Result ? directPercent(s1Result.physical_progress) : null);
+  const avanceIip = customS2 !== null ? customS2 : (s2Result ? directPercent(s2Result.physical_progress) : null);
+
+  let avanceTotal = percent(item?.current_progress);
+  if (avanceTotal === null) avanceTotal = percent(custom.total_progress);
+  if (avanceTotal === null && validResults.length > 0) {
+    avanceTotal = Number(validResults.reduce((acc, r) => acc + (directPercent(r.physical_progress) || 0), 0).toFixed(2));
+  }
+  if (avanceTotal === null && (avanceIp !== null || avanceIip !== null)) {
+    avanceTotal = Number(((avanceIp || 0) + (avanceIip || 0)).toFixed(2));
+  }
+  if (avanceTotal === null) avanceTotal = 0;
+
+  return { avanceIp, avanceIip, avanceTotal };
+};
+
+const firstNonEmptyText = (...values) => {
+  for (const val of values) {
+    if (val !== null && val !== undefined) {
+      const text = String(val).trim();
+      if (text) return text;
+    }
+  }
+  return '';
+};
+
+const getSlotResults = (itemResults = [], periodById = new Map()) => {
+  const validResults = (itemResults || []).filter((r) => !r.deleted_at);
+  let s1Result = null;
+  let s2Result = null;
+  for (const resRow of validResults) {
+    const period = periodById.get(String(resRow.monitoring_period_id));
+    const slot = resolveMonitoringPeriodSlot(period);
+    if (slot === 1 && !s1Result) s1Result = resRow;
+    else if (slot === 2 && !s2Result) s2Result = resRow;
+  }
+  return { validResults, s1Result, s2Result };
+};
+
+const resolveItemMonitoringObservations = (item, itemResults = [], periodById = new Map()) => {
+  const custom = item?.custom_values || {};
+  const { s1Result, s2Result } = getSlotResults(itemResults, periodById);
+
+  const officialS1 = s1Result?.monitoring_period_id
+    ? custom.official_observations?.[s1Result.monitoring_period_id]?.text
+    : '';
+  const officialS2 = s2Result?.monitoring_period_id
+    ? custom.official_observations?.[s2Result.monitoring_period_id]?.text
+    : '';
+
+  const observacionesIp = firstNonEmptyText(
+    officialS1,
+    s1Result?.observations,
+    custom.observations_s1,
+    custom.observaciones_ip
+  );
+  const observacionesIip = firstNonEmptyText(
+    officialS2,
+    s2Result?.observations,
+    custom.observations_s2,
+    custom.observaciones_iip
+  );
+
+  return { observacionesIp, observacionesIip };
+};
+
+const isMonitoringCutRecorded = (resultRow, fallbackProgress, fallbackObservation) => {
+  if (resultRow) {
+    const status = String(resultRow.status || '').trim().toLowerCase();
+    const numericProgress = directPercent(resultRow.physical_progress) || 0;
+    const hasObservation = Boolean(firstNonEmptyText(resultRow.observations, fallbackObservation));
+    return status !== 'imported' || numericProgress > 0 || hasObservation;
+  }
+  return (directPercent(fallbackProgress) || 0) > 0 || Boolean(firstNonEmptyText(fallbackObservation));
+};
+
+const resolveItemMonitoringStatus = (
+  item,
+  itemResults = [],
+  periodById = new Map(),
+  progressSummary = null,
+  observationsSummary = null
+) => {
+  const progress = progressSummary || resolveItemMonitoringProgress(item, itemResults, periodById);
+  const observations = observationsSummary || resolveItemMonitoringObservations(item, itemResults, periodById);
+  const { s1Result, s2Result } = getSlotResults(itemResults, periodById);
+
+  const s1Registrado = isMonitoringCutRecorded(s1Result, progress.avanceIp, observations.observacionesIp);
+  const s2Registrado = isMonitoringCutRecorded(s2Result, progress.avanceIip, observations.observacionesIip);
+  const seguimientosCompletos = Boolean(s1Registrado && s2Registrado);
+  const avanceTotal = Number(progress.avanceTotal || 0);
+
+  if (avanceTotal >= 100) {
+    return {
+      s1Registrado,
+      s2Registrado,
+      seguimientosCompletos,
+      conNovedad: false,
+      novedadDetalle: '',
+      estado: 'Completado'
+    };
+  }
+
+  if (seguimientosCompletos) {
+    const faltante = Number(Math.max(0, 100 - avanceTotal).toFixed(2));
+    return {
+      s1Registrado,
+      s2Registrado,
+      seguimientosCompletos,
+      conNovedad: true,
+      novedadDetalle: `Seguimientos S1 y S2 registrados con avance del ${avanceTotal}% (faltante del ${faltante}% para completar la meta). Planeación y Efectividad puede ajustar o subsanar desde su perfil.`,
+      estado: 'Finalizado con novedad'
+    };
+  }
+
+  if (avanceTotal > 0 || s1Registrado || s2Registrado) {
+    return {
+      s1Registrado,
+      s2Registrado,
+      seguimientosCompletos: false,
+      conNovedad: false,
+      novedadDetalle: '',
+      estado: 'En ejecución'
+    };
+  }
+
+  return {
+    s1Registrado: false,
+    s2Registrado: false,
+    seguimientosCompletos: false,
+    conNovedad: false,
+    novedadDetalle: '',
+    estado: 'Sin iniciar'
+  };
+};
 
 const REDUNDANT_DYNAMIC_KEYS = new Set([
   'strategic_objective',
@@ -119,10 +310,11 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
 
   if (!selectedPlan) {
     return {
+      generated_at: new Date().toISOString(),
       plan: null,
       availablePlans: [],
       terms: [],
-      kpis: { totalObjetivos: 0, totalLineamientos: 0, totalActividades: 0, totalIndicadores: 0, totalPlanes: 0, ejecucionGeneral: 0, sinIniciar: 0, enEjecucion: 0, completadas: 0 },
+      kpis: { totalObjetivos: 0, totalLineamientos: 0, totalActividades: 0, totalIndicadores: 0, totalPlanes: 0, ejecucionGeneral: 0, sinIniciar: 0, enEjecucion: 0, finalizadasConNovedad: 0, completadas: 0 },
       objectives: [],
       termsProgress: [],
       dependenciesProgress: [],
@@ -174,8 +366,8 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
   const planIds = actionPlans.map((p) => p.id);
   const actionPlanMap = new Map(actionPlans.map((p) => [String(p.id), p]));
 
-  // 5. Buscar Actividades (ActionItems) y catálogos en paralelo con raw: true
-  const [items, catalogItems, responsibilityRows, planLevels, planElements, fieldRows] = await Promise.all([
+  // 5. Buscar Actividades (ActionItems), periodos y catálogos en paralelo con raw: true
+  const [items, catalogItems, responsibilityRows, planLevels, planElements, fieldRows, monitoringPeriods] = await Promise.all([
     planIds.length
       ? StrategicActionItem.findAll({
           where: { action_plan_id: planIds, deleted_at: null },
@@ -235,8 +427,32 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       where: { strategic_plan_id: selectedPlan.id, active: true },
       order: [['configuration_version', 'DESC'], ['updated_at', 'DESC'], ['position', 'ASC']],
       raw: true
-    })
+    }),
+    targetTermIds.length
+      ? StrategicMonitoringPeriod.findAll({
+          where: { term_id: { [Op.in]: targetTermIds } },
+          order: [['position', 'ASC'], ['starts_on', 'ASC']],
+          raw: true
+        })
+      : []
   ]);
+
+  const monitoringResults = items.length
+    ? await StrategicMonitoringResult.findAll({
+        where: { action_item_id: { [Op.in]: items.map((i) => i.id) }, deleted_at: null },
+        attributes: ['id', 'action_item_id', 'monitoring_period_id', 'physical_progress', 'observations', 'status', 'updated_at'],
+        raw: true
+      })
+    : [];
+  const periodById = new Map(monitoringPeriods.map((period) => [String(period.id), period]));
+  const resultsByItemId = new Map();
+  monitoringResults.forEach((resultRow) => {
+    const key = String(resultRow.action_item_id);
+    if (!resultsByItemId.has(key)) resultsByItemId.set(key, []);
+    resultsByItemId.get(key).push(resultRow);
+  });
+  const progressByItemId = new Map();
+
   const fieldsByKey = new Map();
   fieldRows.forEach((field) => {
     if (!fieldsByKey.has(field.key)) fieldsByKey.set(field.key, field);
@@ -253,6 +469,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
   let itemsCount = 0;
   let sinIniciar = 0;
   let enEjecucion = 0;
+  let finalizadasConNovedad = 0;
   let completadas = 0;
   let totalIndicadores = 0;
 
@@ -280,22 +497,47 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
     const guidName = (custom.strategic_guideline || 'Lineamiento General').trim();
     const macroVal = (custom.macroactivity || item.code || 'Macroactividad General').trim();
 
-    // Determinar avance
-    let progressVal = percent(item.current_progress);
-    if (progressVal === null) progressVal = percent(custom.total_progress);
-    if (progressVal === null && (custom.progress_s1 !== undefined || custom.progress_s2 !== undefined)) {
-      const s1 = Number(custom.progress_s1 || 0);
-      const s2 = Number(custom.progress_s2 || 0);
-      progressVal = Number(((s1 + s2) / 2).toFixed(2));
-    }
-    if (progressVal === null) progressVal = 0;
+    // Determinar avance autoritativo desde seguimientos por periodo + respaldo histórico
+    const itemResults = resultsByItemId.get(String(item.id)) || [];
+    const {
+      avanceIp,
+      avanceIip,
+      avanceTotal: progressVal
+    } = resolveItemMonitoringProgress(item, itemResults, periodById);
+    const {
+      observacionesIp,
+      observacionesIip
+    } = resolveItemMonitoringObservations(item, itemResults, periodById);
+    const statusSummary = resolveItemMonitoringStatus(
+      item,
+      itemResults,
+      periodById,
+      { avanceIp, avanceIip, avanceTotal: progressVal },
+      { observacionesIp, observacionesIip }
+    );
+    const {
+      estado,
+      s1Registrado,
+      s2Registrado,
+      seguimientosCompletos,
+      conNovedad,
+      novedadDetalle
+    } = statusSummary;
+    const statProgressVal = capStatisticalPercent(progressVal);
+    progressByItemId.set(String(item.id), {
+      avanceIp,
+      avanceIip,
+      progressVal,
+      statProgressVal,
+      ...statusSummary
+    });
 
-    totalProgressSum += progressVal;
+    totalProgressSum += statProgressVal;
     itemsCount++;
 
-    const estado = resolveEstado(progressVal);
     if (estado === 'Sin iniciar') sinIniciar++;
     else if (estado === 'En ejecución') enEjecucion++;
+    else if (estado === 'Finalizado con novedad') finalizadasConNovedad++;
     else if (estado === 'Completado') completadas++;
 
     // Determinar indicadores estructurados o directos
@@ -342,15 +584,17 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
         avgProgress: 0,
         sinIniciar: 0,
         enEjecucion: 0,
+        finalizadasConNovedad: 0,
         completadas: 0,
         guidelinesMap: new Map()
       });
     }
     const objData = objectivesMap.get(objName);
     objData.totalActivities++;
-    objData.progressSum += progressVal;
+    objData.progressSum += statProgressVal;
     if (estado === 'Sin iniciar') objData.sinIniciar++;
     else if (estado === 'En ejecución') objData.enEjecucion++;
+    else if (estado === 'Finalizado con novedad') objData.finalizadasConNovedad++;
     else if (estado === 'Completado') objData.completadas++;
 
     if (!objData.guidelinesMap.has(guidName)) {
@@ -361,21 +605,23 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
         avgProgress: 0,
         sinIniciar: 0,
         enEjecucion: 0,
+        finalizadasConNovedad: 0,
         completadas: 0
       });
     }
     const guidData = objData.guidelinesMap.get(guidName);
     guidData.totalActivities++;
-    guidData.progressSum += progressVal;
+    guidData.progressSum += statProgressVal;
     if (estado === 'Sin iniciar') guidData.sinIniciar++;
     else if (estado === 'En ejecución') guidData.enEjecucion++;
+    else if (estado === 'Finalizado con novedad') guidData.finalizadasConNovedad++;
     else if (estado === 'Completado') guidData.completadas++;
 
     // Agrupar en Términos
     if (yearVal && termsProgressMap.has(yearVal)) {
       const termProg = termsProgressMap.get(yearVal);
       termProg.activitiesCount++;
-      termProg.progressSum += progressVal;
+      termProg.progressSum += statProgressVal;
     }
 
     // Compactar campos_dinamicos eliminando claves duplicadas que ya van en primer nivel
@@ -412,8 +658,16 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       responsable_unidad_siac: actionPlan?.responsibleUser?.dependencia || '—',
       responsable_correo: actionPlan?.responsibleUser?.email || '—',
       avance_total: progressVal,
-      avance_ip: custom.progress_s1 !== undefined ? custom.progress_s1 : null,
-      avance_iip: custom.progress_s2 !== undefined ? custom.progress_s2 : null,
+      avance_total_estadistico: statProgressVal,
+      avance_ip: avanceIp,
+      avance_iip: avanceIip,
+      observaciones_ip: observacionesIp,
+      observaciones_iip: observacionesIip,
+      s1_registrado: s1Registrado,
+      s2_registrado: s2Registrado,
+      seguimientos_completos: seguimientosCompletos,
+      con_novedad: conNovedad,
+      novedad_detalle: novedadDetalle,
       estado,
       campos_dinamicos: compactDynamic
     });
@@ -428,6 +682,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       avgProgress: g.totalActivities ? Number((g.progressSum / g.totalActivities).toFixed(2)) : 0,
       sinIniciar: g.sinIniciar,
       enEjecucion: g.enEjecucion,
+      finalizadasConNovedad: g.finalizadasConNovedad,
       completadas: g.completadas
     }));
     return {
@@ -436,6 +691,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       avgProgress,
       sinIniciar: obj.sinIniciar,
       enEjecucion: obj.enEjecucion,
+      finalizadasConNovedad: obj.finalizadasConNovedad,
       completadas: obj.completadas,
       guidelines
     };
@@ -449,6 +705,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       progressSum: 0,
       sinIniciar: 0,
       enEjecucion: 0,
+      finalizadasConNovedad: 0,
       completadas: 0
     });
   });
@@ -487,32 +744,28 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
     depData.planCodes.push(plan.code);
   });
 
-  // Sumar avances de actividades por dependencia y por plan de acción
+  // Sumar avances de actividades por dependencia y por plan de acción (tope estadístico 100%)
   items.forEach((item) => {
     const actionPlan = actionPlanMap.get(String(item.action_plan_id));
-    let p = percent(item.current_progress);
-    if (p === null) p = percent(item.custom_values?.total_progress);
-    if (p === null && (item.custom_values?.progress_s1 !== undefined || item.custom_values?.progress_s2 !== undefined)) {
-      const s1 = Number(item.custom_values?.progress_s1 || 0);
-      const s2 = Number(item.custom_values?.progress_s2 || 0);
-      p = Number(((s1 + s2) / 2).toFixed(2));
-    }
-    const val = Number(p || 0);
-    const est = resolveEstado(val);
+    const resolved = progressByItemId.get(String(item.id));
+    const val = Number(resolved?.progressVal ?? 0);
+    const statVal = Number(resolved?.statProgressVal ?? capStatisticalPercent(val));
+    const est = resolved?.estado || resolveEstado(val);
 
     if (actionPlan) {
       const depKey = actionPlan.organizationalUnit?.id || actionPlan.catalog_item_id || actionPlan.id;
       if (dependenciesProgressMap.has(depKey)) {
         const depData = dependenciesProgressMap.get(depKey);
         depData.activitiesCount++;
-        depData.progressSum += val;
+        depData.progressSum += statVal;
       }
       const pm = planMetricsMap.get(String(actionPlan.id));
       if (pm) {
         pm.itemsCount++;
-        pm.progressSum += val;
+        pm.progressSum += statVal;
         if (est === 'Sin iniciar') pm.sinIniciar++;
         else if (est === 'En ejecución') pm.enEjecucion++;
+        else if (est === 'Finalizado con novedad') pm.finalizadasConNovedad++;
         else if (est === 'Completado') pm.completadas++;
       }
     }
@@ -526,7 +779,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
   // Construir lista completa de Planes de Acción
   const actionPlansList = actionPlans.map((plan) => {
     const term = termMap.get(String(plan.term_id));
-    const pm = planMetricsMap.get(String(plan.id)) || { itemsCount: 0, progressSum: 0, sinIniciar: 0, enEjecucion: 0, completadas: 0 };
+    const pm = planMetricsMap.get(String(plan.id)) || { itemsCount: 0, progressSum: 0, sinIniciar: 0, enEjecucion: 0, finalizadasConNovedad: 0, completadas: 0 };
     const avgProgress = pm.itemsCount ? Number((pm.progressSum / pm.itemsCount).toFixed(2)) : 0;
     return {
       id: plan.id,
@@ -550,6 +803,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       avg_progress: avgProgress,
       sin_iniciar: pm.sinIniciar,
       en_ejecucion: pm.enEjecucion,
+      finalizadas_con_novedad: pm.finalizadasConNovedad,
       completadas: pm.completadas,
       activated_at: plan.activated_at || null,
       closed_at: plan.closed_at || null,
@@ -699,6 +953,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
   };
 
   const result = {
+    generated_at: new Date().toISOString(),
     plan: {
       id: selectedPlan.id,
       name: selectedPlan.name,
@@ -741,6 +996,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
       ejecucionGeneral: globalAvg,
       sinIniciar,
       enEjecucion,
+      finalizadasConNovedad,
       completadas
     },
     objectives,
@@ -832,5 +1088,10 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
 };
 
 module.exports = {
-  getPlanStatistics
+  getPlanStatistics,
+  invalidateStatsCache,
+  resolveItemMonitoringProgress,
+  resolveItemMonitoringObservations,
+  resolveItemMonitoringStatus,
+  capStatisticalPercent
 };

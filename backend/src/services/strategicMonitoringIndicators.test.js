@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { sequelize } = require('../config/database');
-const { StrategicMonitoringResult, StrategicAuditEvent } = require('../models');
+const { StrategicMonitoringResult, StrategicMonitoringPeriod, StrategicAuditEvent } = require('../models');
 const { upsertMonitoring } = require('./strategicPlanningDomainService');
 
 test('a missing active indicator contributes zero and a blank ghost indicator does not change the denominator', async () => {
@@ -105,4 +105,83 @@ test('only administrators and planning effectiveness may correct or delete an of
     }
     assert.equal(events.length, 4);
   } finally { [sequelize.transaction, StrategicMonitoringResult.findOrCreate, StrategicAuditEvent.create] = originals; }
+});
+
+test('upsertMonitoring sums S1 and S2 progress and syncs custom_values on regular action items', async () => {
+  const originals = [
+    sequelize.transaction,
+    StrategicMonitoringResult.findOrCreate,
+    StrategicMonitoringResult.findAll,
+    StrategicMonitoringPeriod.findAll,
+    StrategicAuditEvent.create
+  ];
+  const p1Id = '11111111-1111-4111-8111-111111111111';
+  const p2Id = '22222222-2222-4222-8222-222222222222';
+  const period1 = { id: p1Id, code: 'S1', position: 1 };
+  const period2 = { id: p2Id, code: 'S2', position: 2 };
+  const rowsByPeriod = new Map();
+
+  sequelize.transaction = async (fn) => fn({});
+  StrategicMonitoringResult.findOrCreate = async ({ where }) => {
+    const existing = rowsByPeriod.get(where.monitoring_period_id);
+    if (existing) return [existing, false];
+    const created = {
+      id: `res-${where.monitoring_period_id}`,
+      action_item_id: where.action_item_id,
+      monitoring_period_id: where.monitoring_period_id,
+      physical_progress: 0,
+      observations: null,
+      status: 'draft',
+      version: 1,
+      toJSON() { return { id: this.id, physical_progress: this.physical_progress }; },
+      async update(values) { Object.assign(this, values); }
+    };
+    rowsByPeriod.set(where.monitoring_period_id, created);
+    return [created, true];
+  };
+  StrategicMonitoringResult.findAll = async () => Array.from(rowsByPeriod.values());
+  StrategicMonitoringPeriod.findAll = async () => [period1, period2];
+  StrategicAuditEvent.create = async () => ({});
+
+  const actionItem = {
+    id: 'item-regular',
+    custom_values: { progress_s1: 0, progress_s2: 0 },
+    async update(values) { Object.assign(this, values); }
+  };
+
+  try {
+    const req = { user: { id: 1, role: 'planeacion_efectividad' }, headers: {} };
+    await upsertMonitoring({
+      req,
+      actionItem,
+      periodId: p1Id,
+      period: period1,
+      payload: { physical_progress: 50, observations: 'Corte 1', status: 'submitted' }
+    });
+    assert.equal(actionItem.current_progress, 50);
+    assert.equal(actionItem.custom_values.progress_s1, 50);
+    assert.equal(actionItem.custom_values.total_progress, 50);
+
+    await upsertMonitoring({
+      req,
+      actionItem,
+      periodId: p2Id,
+      period: period2,
+      payload: { physical_progress: 40, observations: 'Corte 2', status: 'submitted' }
+    });
+    assert.equal(actionItem.current_progress, 90);
+    assert.equal(actionItem.custom_values.progress_s1, 50);
+    assert.equal(actionItem.custom_values.progress_s2, 40);
+    assert.equal(actionItem.custom_values.observations_s1, 'Corte 1');
+    assert.equal(actionItem.custom_values.observations_s2, 'Corte 2');
+    assert.equal(actionItem.custom_values.total_progress, 90);
+  } finally {
+    [
+      sequelize.transaction,
+      StrategicMonitoringResult.findOrCreate,
+      StrategicMonitoringResult.findAll,
+      StrategicMonitoringPeriod.findAll,
+      StrategicAuditEvent.create
+    ] = originals;
+  }
 });

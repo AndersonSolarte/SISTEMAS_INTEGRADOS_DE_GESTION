@@ -3185,7 +3185,10 @@ export default function StrategicPlanningPlatform({ onBack }) {
                     <TableBody>
                       {visiblePlans.map((actionPlan) => {
                         const actionItems = actionPlan.items || [];
-                        const progress = actionItems.length ? actionItems.reduce((sum, row) => sum + Number(row.current_progress || 0), 0) / actionItems.length : 0;
+                        const rawProgress = actionItems.length
+                          ? actionItems.reduce((sum, row) => sum + Math.min(100, Math.max(0, Number(row.current_progress || 0))), 0) / actionItems.length
+                          : 0;
+                        const progress = Number(rawProgress.toFixed(2));
                         const statusObj = ACTION_PLAN_STATUS_INFO[actionPlan.status] || { label: actionPlan.status, color: 'default' };
 
                         return (
@@ -3204,8 +3207,8 @@ export default function StrategicPlanningPlatform({ onBack }) {
                             <TableCell align="center" sx={{ fontWeight: 800 }}>{actionItems.length}</TableCell>
                             <TableCell>
                               <Stack spacing={0.5}>
-                                <Typography variant="caption" fontWeight={900}>{progress.toFixed(1)}%</Typography>
-                                <LinearProgress variant="determinate" value={progress} sx={{ height: 6, borderRadius: 3 }} />
+                                <Typography variant="caption" fontWeight={900}>{progress.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</Typography>
+                                <LinearProgress variant="determinate" value={Math.min(progress, 100)} sx={{ height: 6, borderRadius: 3 }} />
                               </Stack>
                             </TableCell>
                             <TableCell align="center">
@@ -3263,7 +3266,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
       {pedWorkspaceOpen && space === 'analytics' && <Box>
         <SectionHeader title="Analítica" description="Navegación ejecutiva sin mezclar cumplimiento físico y ejecución financiera." />
         <Grid container spacing={2}>{[
-          ['Planes', analytics?.plans || 0], ['Actividades', analytics?.activities || 0], ['Avance físico', `${Number(analytics?.physical_progress || 0).toFixed(1)}%`], ['Evidencias pendientes', analytics?.evidence?.pending || 0]
+          ['Planes', analytics?.plans || 0], ['Actividades', analytics?.activities || 0], ['Avance físico', `${Number(analytics?.physical_progress || 0).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`], ['Evidencias pendientes', analytics?.evidence?.pending || 0]
         ].map(([label, value]) => <Grid item xs={12} sm={6} md={3} key={label}><Card variant="outlined" sx={{ borderRadius: 3 }}><CardContent><Typography color="text.secondary">{label}</Typography><Typography variant="h4" fontWeight={900}>{value}</Typography></CardContent></Card></Grid>)}</Grid>
         <Alert severity="info" sx={{ mt: 2 }} icon={<CloudSync />}>Drive se identifica por IDs internos, no únicamente por nombres. Una resincronización crea lo faltante y actualiza versiones sin eliminar automáticamente.</Alert>
       </Box>}

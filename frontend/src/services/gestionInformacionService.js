@@ -42,11 +42,6 @@ const gestionInformacionService = {
       headers: { 'Content-Type': 'multipart/form-data' }, timeout: 0
     }).then((response) => response.data);
   },
-  getPlanAccionDashboard: () =>
-    api.get('/planeacion/gestion-informacion', {
-      params: { aggregate: 'plan_accion_dashboard', categoria: 'Plan de Acción', _ts: Date.now() },
-      timeout: 120000
-    }).then((r) => r.data),
   getAutoevaluacionDashboard: (params = {}) =>
     api.get('/planeacion/gestion-informacion', {
       params: { aggregate: 'autoevaluacion_dashboard', categoria: 'Autoevaluación', ...params },

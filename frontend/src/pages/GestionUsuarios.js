@@ -288,7 +288,7 @@ function GestionUsuarios() {
   ];
 
   const PLAN_ACCION_DASHBOARD_OPTIONS = [
-    { key: 'plan_accion_estadistica', label: 'Estadística Plan de Acción' },
+    { key: 'plan_accion_estadistica', label: 'Tablero de Control Estratégico' },
     { key: 'plan_accion_gestion', label: 'Gestión de Planes de Acción (Plataforma PED)' },
     { key: 'pei_configurar', label: 'PEI · Configurar planeación' },
     { key: 'pei_formular', label: 'PEI · Formular planes' },

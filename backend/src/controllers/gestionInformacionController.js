@@ -5046,81 +5046,6 @@ const buildHeaderOnlyWorksheet = (headers = []) => {
   return XLSX.utils.aoa_to_sheet([safeHeaders]);
 };
 
-const normalizePlanAccionPercent = (value) => {
-  if (value === null || value === undefined || value === '') return null;
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return null;
-  const normalized = numeric > 0 && numeric <= 1 ? numeric * 100 : numeric;
-  return Number(normalized.toFixed(2));
-};
-
-const resolvePlanAccionEstado = (value) => {
-  const percent = normalizePlanAccionPercent(value);
-  if (percent === null) return 'Sin dato';
-  if (percent <= 0) return 'Sin iniciar';
-  if (percent >= 100) return 'Completado';
-  return 'En ejecución';
-};
-
-const buildPlanAccionDashboardPayload = (rows = []) => {
-  const mappedRows = (Array.isArray(rows) ? rows : []).map((row) => {
-    const avanceIp = normalizePlanAccionPercent(row.avance_ip);
-    const avanceIip = normalizePlanAccionPercent(row.avance_iip);
-    const avanceTotal = resolvePlanAccionTotal(avanceIp, avanceIip, row.total_ejecucion);
-    return {
-      id: row.id,
-      anio: Number(row.anio || 0) || null,
-      ped: normalizeText(row.ped),
-      objetivo_estrategico: normalizeText(row.objetivo_estrategico),
-      lineamiento_estrategico: normalizeText(row.lineamiento_estrategico),
-      macroactividad: normalizeText(row.macroactividad),
-      actividad: normalizeText(row.actividad),
-      tipo_indicador: normalizeText(row.tipo_indicador),
-      fecha_inicio: row.fecha_inicio || null,
-      fecha_fin: row.fecha_fin || null,
-      indicador: normalizeText(row.indicador),
-      meta: normalizeText(row.meta),
-      responsable: normalizeText(row.responsable),
-      corresponsable: normalizeText(row.corresponsable),
-      avance_ip: avanceIp,
-      observaciones_ip: normalizeText(row.observaciones_ip),
-      avance_iip: avanceIip,
-      observaciones_iip: normalizeText(row.observaciones_iip),
-      avance_total: avanceTotal,
-      estado: resolvePlanAccionEstado(avanceTotal),
-      creado_en: row.createdAt || row.created_at || null,
-      actualizado_en: row.updatedAt || row.updated_at || null
-    };
-  });
-
-  const uniqueSorted = (selector, formatter = (value) => value) =>
-    Array.from(
-      new Set(
-        mappedRows
-          .map(selector)
-          .filter((value) => value !== null && value !== undefined && String(value).trim() !== '')
-      )
-    )
-      .sort((a, b) => String(a).localeCompare(String(b), 'es'))
-      .map(formatter);
-
-  return {
-    rows: mappedRows,
-    filters: {
-      anios: Array.from(new Set(mappedRows.map((row) => row.anio).filter((value) => Number.isFinite(value)))).sort((a, b) => a - b),
-      peds: uniqueSorted((row) => row.ped),
-      responsables: uniqueSorted((row) => row.responsable),
-      tiposIndicador: uniqueSorted((row) => row.tipo_indicador),
-      estados: ['Sin iniciar', 'En ejecución', 'Completado', 'Sin dato']
-    },
-    meta: {
-      totalRows: mappedRows.length,
-      totalAnios: new Set(mappedRows.map((row) => row.anio).filter((value) => Number.isFinite(value))).size,
-      totalResponsables: new Set(mappedRows.map((row) => row.responsable).filter(Boolean)).size
-    }
-  };
-};
-
 const GRADUADOS_HISTORICO_DETAIL = '\uD83D\uDCCC 1984 HASTA 2019 INSTITUCION UNIVERSITARIA CENTRO DE ESTUDIOS SUPERIORES MARIA GORETTI CESMAG';
 
 const parseGraduadoDateValue = (value) => {
@@ -5357,25 +5282,6 @@ const getEstadisticas = async (req, res) => {
         { subcategoria: { [Op.iLike]: `%${search}%` } },
         { fuente: { [Op.iLike]: `%${search}%` } }
       ];
-    }
-
-    if (aggregate === 'plan_accion_dashboard' && (!where.categoria || where.categoria === 'Plan de Acción')) {
-      await ensurePlanAccionTable();
-      const rows = await PlanAccion.findAll({
-        where: {
-          [Op.or]: [
-            { estado_workflow: 'Aprobado' },
-            { estado_workflow: null }
-          ],
-          deleted_at: null
-        },
-        order: [['anio', 'DESC'], ['objetivo_estrategico', 'ASC'], ['lineamiento_estrategico', 'ASC'], ['actividad', 'ASC'], ['id', 'ASC']],
-        raw: true
-      });
-      return res.json({
-        success: true,
-        data: buildPlanAccionDashboardPayload(rows)
-      });
     }
 
     if (aggregate === 'graduados_general_dashboard' && (!where.categoria || where.categoria === 'Poblacional')) {

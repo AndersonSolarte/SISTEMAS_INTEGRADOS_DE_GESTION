@@ -45,6 +45,7 @@ import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../constants/roles';
 import strategicPlanningService from '../services/strategicPlanningService';
 import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, calculateIndicatorFulfillment, calculateOverallFulfillment, filterEvidencesByIndicator } from '../utils/actionPlanIndicators';
+import { getActionPlanProgressTone } from '../utils/actionPlanTrafficLight';
 import planAccionWorkflowService, { ESTADOS_WORKFLOW } from '../services/planAccionWorkflowService';
 import { availableMyActionPlans, selectMyActionPlan } from '../utils/myActionPlanSelection';
 
@@ -595,10 +596,23 @@ export default function PlanAccionConsulta({
       } catch { /* Preserve the current view while the connection recovers. */ }
       finally { pending = false; }
     };
+    const onStatsUpdated = () => refresh();
+    const onStorage = (event) => {
+      if (event.key === 'siac:ped-statistics-updated-at') refresh();
+    };
     const timer = window.setInterval(refresh, 5000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
+    window.addEventListener('siac:ped-statistics-updated', onStatsUpdated);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('siac:ped-statistics-updated', onStatsUpdated);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [selectedPlan?.id, monitoringModalOpen, savingMonitoring, readOnly]);
 
   const handleRefreshActas = async () => {
@@ -820,9 +834,9 @@ export default function PlanAccionConsulta({
     return finalizedActa?.finalizedAt || (selectedPlan?.status === 'active' ? selectedPlan?.updated_at : null);
   }, [planActas, selectedPlan]);
 
-  // Cálculos de métricas del plan seleccionado (Sumatoria institucional de seguimientos)
+  // Cálculos de métricas del plan seleccionado (Sumatoria institucional con tope estadístico del 100%)
   const planMetrics = useMemo(() => {
-    if (!selectedPlan) return { totalActivities: 0, avgProgress: '0.0', totalEvidences: 0, completedActivities: 0, inProgressActivities: 0, totalCoActivities: 0 };
+    if (!selectedPlan) return { totalActivities: 0, avgProgress: '0,00', totalEvidences: 0, completedActivities: 0, inProgressActivities: 0, totalCoActivities: 0 };
     const items = selectedPlan.items || [];
     const totalActivities = items.length;
     let sumProgress = 0;
@@ -839,14 +853,15 @@ export default function PlanAccionConsulta({
       } else if (it.current_progress !== undefined && it.current_progress !== null && !isNaN(Number(it.current_progress))) {
         itProgress = Number(it.current_progress);
       }
-      sumProgress += itProgress;
+      sumProgress += Math.min(100, Math.max(0, itProgress));
       totalEvidences += (it.evidence || []).length;
       if (itProgress >= 100) {
         completedActivities += 1;
       }
     });
 
-    const avgProgress = totalActivities > 0 ? (sumProgress / totalActivities).toFixed(1) : '0.0';
+    const avgNumeric = totalActivities > 0 ? Number((sumProgress / totalActivities).toFixed(2)) : 0;
+    const avgProgress = avgNumeric.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const inProgressActivities = Math.max(0, totalActivities - completedActivities);
     const totalCoActivities = coResponsibleItems.length;
     return { totalActivities, avgProgress, totalEvidences, completedActivities, inProgressActivities, totalCoActivities };
@@ -1101,8 +1116,15 @@ export default function PlanAccionConsulta({
                 <Stack spacing={1.5}>
                   {activeExecutionPlans.map((plan) => {
                     const items = plan.items || [];
-                    const sum = items.reduce((acc, it) => acc + Number(it.current_progress || 0), 0);
-                    const avg = items.length ? (sum / items.length).toFixed(1) : 0;
+                    const sum = items.reduce((acc, it) => {
+                      const valid = (it.monitoringResults || []).filter((r) => r.physical_progress !== null && r.physical_progress !== undefined && !isNaN(Number(r.physical_progress)));
+                      const raw = valid.length > 0
+                        ? valid.reduce((subAcc, r) => subAcc + Number(r.physical_progress || 0), 0)
+                        : Number(it.current_progress || 0);
+                      return acc + Math.min(100, Math.max(0, raw));
+                    }, 0);
+                    const avgNumeric = items.length ? Number((sum / items.length).toFixed(2)) : 0;
+                    const avg = avgNumeric.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                     const evidenceCount = items.reduce((acc, it) => acc + (it.evidence || []).length, 0);
 
                     return (
@@ -2172,6 +2194,7 @@ export default function PlanAccionConsulta({
                   const indicators = getActiveIndicators(it);
                   const indCount = indicators.length;
                   const overallProg = calculateOverallFulfillment(it, periods);
+                  const overallTone = getActionPlanProgressTone(overallProg);
 
                   const isEvenActivity = idx % 2 === 0;
                   const activityBg = isEvenActivity ? '#ffffff' : '#f8fafc';
@@ -2313,10 +2336,10 @@ export default function PlanAccionConsulta({
                                     height: 20,
                                     fontSize: 10,
                                     fontWeight: 800,
-                                    bgcolor: overallProg >= 100 ? '#dcfce7' : (overallProg > 0 ? '#fef3c7' : '#f1f5f9'),
-                                    color: overallProg >= 100 ? '#15803d' : (overallProg > 0 ? '#b45309' : '#64748b'),
+                                    bgcolor: overallTone.bg,
+                                    color: overallTone.color,
                                     border: '1px solid',
-                                    borderColor: overallProg >= 100 ? '#86efac' : (overallProg > 0 ? '#fde68a' : '#cbd5e1')
+                                    borderColor: overallTone.border
                                   }}
                                 />
                               </Tooltip>
@@ -2401,8 +2424,9 @@ export default function PlanAccionConsulta({
                                       fontSize: 11,
                                       height: 22,
                                       borderRadius: 1,
-                                      bgcolor: prog >= 100 ? '#dcfce7' : (prog > 0 ? '#fef3c7' : '#f1f5f9'),
-                                      color: prog >= 100 ? '#15803d' : (prog > 0 ? '#b45309' : '#64748b'),
+                                      bgcolor: getActionPlanProgressTone(prog).bg,
+                                      color: getActionPlanProgressTone(prog).color,
+                                      border: `1px solid ${getActionPlanProgressTone(prog).border}`,
                                       cursor: 'help'
                                     }}
                                   />
@@ -2453,7 +2477,7 @@ export default function PlanAccionConsulta({
                             }}
                           >
                             {overallProg !== null && overallProg > 100 ? (
-                              <Tooltip title={`Sobrecumplimiento (${overallProg}%). Superó el 100% de la meta programada.`} arrow>
+                              <Tooltip title={`Sobrecumplimiento (${overallProg}%). Verificar y aumentar línea base de meta para próximas actividades.`} arrow>
                                 <Stack alignItems="center" spacing={0.2}>
                                   <Chip
                                     size="small"
@@ -2471,7 +2495,7 @@ export default function PlanAccionConsulta({
                                     }}
                                   />
                                   <Typography sx={{ fontSize: 9, fontWeight: 800, color: '#b45309', lineHeight: 1 }}>
-                                    Revisar meta
+                                    Aumentar línea base
                                   </Typography>
                                   {indCount > 1 && (
                                     <Typography sx={{ fontSize: 8.5, color: '#64748b', fontWeight: 700 }}>
@@ -2485,23 +2509,23 @@ export default function PlanAccionConsulta({
                                 <Stack alignItems="center" spacing={0.2}>
                                   <Chip
                                     size="small"
-                                    icon={<CheckCircleIcon sx={{ fontSize: '13px !important', color: '#16a34a !important' }} />}
+                                    icon={<CheckCircleIcon sx={{ fontSize: '13px !important', color: '#059669 !important' }} />}
                                     label="100%"
                                     sx={{
                                       fontWeight: 850,
                                       fontSize: 11,
                                       height: 22,
                                       borderRadius: 1,
-                                      bgcolor: '#dcfce7',
-                                      color: '#15803d',
-                                      border: '1px solid #86efac'
+                                      bgcolor: '#d1fae5',
+                                      color: '#059669',
+                                      border: '1px solid #6ee7b7'
                                     }}
                                   />
-                                  <Typography sx={{ fontSize: 9, fontWeight: 750, color: '#15803d', lineHeight: 1 }}>
+                                  <Typography sx={{ fontSize: 9, fontWeight: 750, color: '#059669', lineHeight: 1 }}>
                                     Cumplida
                                   </Typography>
                                   {indCount > 1 && (
-                                    <Typography sx={{ fontSize: 8.5, color: '#15803d', fontWeight: 700 }}>
+                                    <Typography sx={{ fontSize: 8.5, color: '#059669', fontWeight: 700 }}>
                                       Promedio ({indCount} ind.)
                                     </Typography>
                                   )}
@@ -2518,16 +2542,16 @@ export default function PlanAccionConsulta({
                                       fontSize: 11,
                                       height: 22,
                                       borderRadius: 1,
-                                      bgcolor: '#fffbeb',
-                                      color: '#b45309',
-                                      border: '1px solid #fde68a'
+                                      bgcolor: overallTone.bg,
+                                      color: overallTone.color,
+                                      border: `1px solid ${overallTone.border}`
                                     }}
                                   />
-                                  <Typography sx={{ fontSize: 9, fontWeight: 750, color: '#b45309', lineHeight: 1 }}>
+                                  <Typography sx={{ fontSize: 9, fontWeight: 750, color: overallTone.color, lineHeight: 1 }}>
                                     Falta {Number((100 - overallProg).toFixed(0))}%
                                   </Typography>
                                   {indCount > 1 && (
-                                    <Typography sx={{ fontSize: 8.5, color: '#b45309', fontWeight: 700 }}>
+                                    <Typography sx={{ fontSize: 8.5, color: overallTone.color, fontWeight: 700 }}>
                                       Promedio ({indCount} ind.)
                                     </Typography>
                                   )}
@@ -2754,6 +2778,7 @@ export default function PlanAccionConsulta({
                     } else if (it.current_progress !== undefined && it.current_progress !== null && !isNaN(Number(it.current_progress))) {
                       compProg = Number(it.current_progress);
                     }
+                    const compTone = getActionPlanProgressTone(compProg);
 
                     return (
                       <TableRow
@@ -2860,8 +2885,9 @@ export default function PlanAccionConsulta({
                                       fontSize: 11,
                                       height: 22,
                                       borderRadius: 1,
-                                      bgcolor: prog >= 100 ? '#dcfce7' : prog > 0 ? '#e0f2fe' : '#f1f5f9',
-                                      color: prog >= 100 ? '#15803d' : prog > 0 ? '#0369a1' : '#64748b',
+                                      bgcolor: getActionPlanProgressTone(prog).bg,
+                                      color: getActionPlanProgressTone(prog).color,
+                                      border: `1px solid ${getActionPlanProgressTone(prog).border}`,
                                       cursor: 'help'
                                     }}
                                   />
@@ -2897,24 +2923,47 @@ export default function PlanAccionConsulta({
                           );
                         })}
                         <TableCell align="center" sx={{ verticalAlign: 'middle', py: 1, px: 0.5 }}>
-                          {compProg !== null && compProg >= 100 ? (
+                          {compProg !== null && compProg > 100 ? (
+                            <Tooltip title={`Sobrecumplimiento (${compProg}%). Verificar y aumentar línea base de meta para próximas actividades.`} arrow>
+                              <Stack alignItems="center" spacing={0.2}>
+                                <Chip
+                                  size="small"
+                                  icon={<PriorityHighIcon sx={{ fontSize: '12px !important', color: '#f59e0b !important', fontWeight: 900 }} />}
+                                  label={`${compProg}%`}
+                                  sx={{
+                                    fontWeight: 900,
+                                    fontSize: 11,
+                                    height: 23,
+                                    borderRadius: 1.2,
+                                    bgcolor: '#064e3b',
+                                    color: '#ecfdf5',
+                                    border: '1.5px dashed #f59e0b',
+                                    cursor: 'help'
+                                  }}
+                                />
+                                <Typography sx={{ fontSize: 9, fontWeight: 800, color: '#b45309', lineHeight: 1 }}>
+                                  Aumentar línea base
+                                </Typography>
+                              </Stack>
+                            </Tooltip>
+                          ) : compProg !== null && compProg >= 100 ? (
                             <Tooltip title="Meta cumplida exitosamente (100% o superior)" arrow>
                               <Stack alignItems="center" spacing={0.2}>
                                 <Chip
                                   size="small"
-                                  icon={<CheckCircleIcon sx={{ fontSize: 13, color: '#15803d !important' }} />}
+                                  icon={<CheckCircleIcon sx={{ fontSize: 13, color: '#059669 !important' }} />}
                                   label={`${compProg}%`}
                                   sx={{
                                     fontWeight: 850,
                                     fontSize: 11,
                                     height: 22,
                                     borderRadius: 1,
-                                    bgcolor: '#dcfce7',
-                                    color: '#15803d',
-                                    border: '1px solid #86efac'
+                                    bgcolor: '#d1fae5',
+                                    color: '#059669',
+                                    border: '1px solid #6ee7b7'
                                   }}
                                 />
-                                <Typography sx={{ fontSize: 9, fontWeight: 800, color: '#15803d', lineHeight: 1 }}>
+                                <Typography sx={{ fontSize: 9, fontWeight: 800, color: '#059669', lineHeight: 1 }}>
                                   Cumplida
                                 </Typography>
                               </Stack>
@@ -2930,12 +2979,12 @@ export default function PlanAccionConsulta({
                                     fontSize: 11,
                                     height: 22,
                                     borderRadius: 1,
-                                    bgcolor: '#fffbeb',
-                                    color: '#b45309',
-                                    border: '1px solid #fde68a'
+                                    bgcolor: compTone.bg,
+                                    color: compTone.color,
+                                    border: `1px solid ${compTone.border}`
                                   }}
                                 />
-                                <Typography sx={{ fontSize: 9, fontWeight: 750, color: '#b45309', lineHeight: 1 }}>
+                                <Typography sx={{ fontSize: 9, fontWeight: 750, color: compTone.color, lineHeight: 1 }}>
                                   Falta {Number((100 - compProg).toFixed(0))}%
                                 </Typography>
                               </Stack>
