@@ -491,12 +491,14 @@ function PlaneacionEfectividad() {
                               zIndex: 1,
                               width: '100%',
                               maxWidth: 280,
+                              minHeight: 48,
                               py: 1.3,
                               px: 3,
                               borderRadius: 999,
                               textTransform: 'none',
                               fontWeight: 800,
                               fontSize: 14.5,
+                              whiteSpace: 'nowrap',
                               background: 'linear-gradient(135deg, #0b1730 0%, #0f1f3a 52%, #183a6e 100%)',
                               boxShadow: '0 10px 22px rgba(11, 23, 48, 0.28)',
                               transition: 'all 0.3s ease'
@@ -610,18 +612,20 @@ function PlaneacionEfectividad() {
                               zIndex: 1,
                               width: '100%',
                               maxWidth: 280,
+                              minHeight: 48,
                               py: 1.3,
                               px: 3,
                               borderRadius: 999,
                               textTransform: 'none',
                               fontWeight: 800,
                               fontSize: 14.5,
+                              whiteSpace: 'nowrap',
                               background: 'linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%)',
                               boxShadow: '0 10px 22px rgba(37, 99, 235, 0.28)',
                               transition: 'all 0.3s ease'
                             }}
                           >
-                            Ingresar al Tablero de Control
+                            Estadística de Control
                           </Button>
                         </Paper>
                       )}

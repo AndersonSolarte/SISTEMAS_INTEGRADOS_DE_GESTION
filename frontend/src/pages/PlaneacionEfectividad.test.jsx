@@ -77,7 +77,7 @@ describe('PlaneacionEfectividad', () => {
     expect(
       screen.getByText(/Indicadores en tiempo real, semáforos de cumplimiento y analítica consolidada del PED/i)
     ).toBeInTheDocument();
-    expect(screen.getByText('Ingresar al Tablero de Control')).toBeInTheDocument();
+    expect(screen.getByText('Estadística de Control')).toBeInTheDocument();
 
     expect(screen.queryByText('Estadística Planes de Acción')).not.toBeInTheDocument();
     expect(screen.queryByText('CONSOLIDADO GENERAL')).not.toBeInTheDocument();
