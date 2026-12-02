@@ -523,7 +523,21 @@ const StrategicNotification = sequelize.define('StrategicNotification', {
   { fields: ['created_at'] }
 ]));
 
+const StrategicOfficialWorkbookVersion = sequelize.define('StrategicOfficialWorkbookVersion', {
+  id: uuidPk(),
+  action_plan_id: { type: DataTypes.UUID, allowNull: false },
+  version: { type: DataTypes.INTEGER, allowNull: false },
+  data_hash: { type: DataTypes.STRING(64), allowNull: true },
+  file_hash: { type: DataTypes.STRING(64), allowNull: true },
+  file_name: { type: DataTypes.STRING(240), allowNull: false },
+  workbook_content: { type: DataTypes.BLOB('long'), allowNull: true },
+  drive_file_id: { type: DataTypes.STRING(240), allowNull: true },
+  synced_at: { type: DataTypes.DATE, allowNull: true },
+  adopted_legacy: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
+}, commonOptions('pei_official_workbook_versions', [{ unique: true, fields: ['action_plan_id', 'version'] }]));
+
 const models = {
+  StrategicOfficialWorkbookVersion,
   StrategicPlan,
   StrategicLevel,
   StrategicElement,

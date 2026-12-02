@@ -42,6 +42,7 @@ export default function ActionItemChangeReviewPanel({ planId, user, refreshKey, 
       const response = await strategicPlanningService.approveItemChange(planId, request.action_item_id, request.id, request.revision);
       enqueueSnackbar('Versión definitiva aprobada. La actividad ya está actualizada para todos.', { variant: 'success' });
       if (!response.data?.email_delivery?.success) enqueueSnackbar('La aprobación quedó guardada; no se confirmó el correo de evidencia.', { variant: 'warning' });
+      if (response.data?.workbook_sync?.synchronized === false) enqueueSnackbar('La actividad se aprobó. La nueva versión del Excel está pendiente de sincronizar en Drive.', { variant: 'warning' });
       await onApproved?.();
     } catch (err) {
       enqueueSnackbar(err.response?.data?.message || 'No fue posible aprobar la revisión.', { variant: 'error' });

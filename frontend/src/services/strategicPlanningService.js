@@ -45,7 +45,12 @@ const strategicPlanningService = {
   listActionPlans: (params = {}) => api.get(`${root}/action-plans`, { params }).then(data),
   getMyActionPlans: () => api.get(`${root}/my-action-plans`).then(data),
   getActionPlan: (id) => api.get(`${root}/action-plans/${id}`, { timeout: 30000 }).then(data),
-  exportActionPlan: (id) => api.get(`${root}/action-plans/${id}/export`, { responseType: 'blob', timeout: 60000 }).then((response) => response.data),
+  exportActionPlan: (id) => api.get(`${root}/action-plans/${id}/export`, { responseType: 'blob', timeout: 60000 }).then((response) => {
+    const disposition = response.headers?.['content-disposition'] || '';
+    const name = /filename="([^"]+)"/.exec(disposition)?.[1];
+    if (name) response.data.downloadName = name;
+    return response.data;
+  }),
   syncDriveExcel: (id) => api.post(`${root}/action-plans/${id}/sync-drive-excel`).then(data),
   createActionPlan: (payload) => api.post(`${root}/action-plans`, payload).then(data),
   updateActionPlan: (id, payload) => api.patch(`${root}/action-plans/${id}`, payload).then(data),

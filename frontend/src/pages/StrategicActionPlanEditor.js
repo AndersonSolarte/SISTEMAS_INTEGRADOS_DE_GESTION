@@ -23,6 +23,7 @@ import InstitutionalPolicyActivityField from '../components/InstitutionalPolicyA
 import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, calculateIndicatorFulfillment, calculateOverallFulfillment, filterEvidencesByIndicator } from '../utils/actionPlanIndicators';
 import ActionPlanIndicatorFields, { resolveIndicatorValues } from '../components/ActionPlanIndicatorFields';
 import ActivityPreviousValue from '../components/ActivityPreviousValue';
+import OfficialWorkbookVersions from '../components/OfficialWorkbookVersions';
 import logoFormatos from '../assets/logo_formatos.jpg';
 import RichTextEditor, { sanitizeRichHtml } from '../components/meetingMinute/RichTextEditor';
 import MeetingCalendarScheduler from '../components/meetingMinute/MeetingCalendarScheduler';
@@ -2535,6 +2536,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           const approved = await strategicPlanningService.approveItemChange(planId, editingItemId, proposal.id, proposal.revision);
           awaitingApproval = false;
           if (!approved.data?.email_delivery?.success) enqueueSnackbar('La actividad se publicó; no se confirmó el correo de evidencia.', { variant: 'warning' });
+          if (approved.data?.workbook_sync?.synchronized === false) enqueueSnackbar('La actividad se aprobó. La nueva versión del Excel está pendiente de sincronizar en Drive.', { variant: 'warning' });
         } catch (approvalError) {
           enqueueSnackbar(approvalError.response?.data?.message || 'La propuesta quedó guardada, pero no pudo aprobarse. Revísela y apruebe de nuevo.', { variant: 'warning' });
         }
@@ -3824,7 +3826,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     }
   };
   const exportPlan = async () => {
-    try { const blob = await strategicPlanningService.exportActionPlan(planId); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `DIR-PE-FR-003_${detail.code}_${detail.term?.year}.xlsx`; anchor.click(); URL.revokeObjectURL(url); }
+    try { const blob = await strategicPlanningService.exportActionPlan(planId); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = blob.downloadName || `DIR-PE-FR-003_${detail.code}_${detail.term?.year}.xlsx`; anchor.click(); URL.revokeObjectURL(url); }
     catch (error) { enqueueSnackbar(error.response?.data?.message || 'No fue posible exportar el formato.', { variant: 'error' }); }
   };
   const handleSyncDriveExcel = async () => {
@@ -3832,7 +3834,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     setSyncingDriveExcel(true);
     try {
       const resp = await strategicPlanningService.syncDriveExcel(planId);
-      enqueueSnackbar(resp?.message || 'Plan de Acción Oficial DIR-PE-FR-003 sincronizado con Drive.', { variant: 'success' });
+      enqueueSnackbar(resp?.data?.message || resp?.message || 'Plan de Acción Oficial DIR-PE-FR-003 sincronizado con Drive.', { variant: resp?.data?.synchronized === false ? 'warning' : 'success' });
       await load(false);
     } catch (err) {
       console.error('Error sincronizando con Drive:', err);
@@ -6374,7 +6376,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             />
                           </Stack>
                           <Typography variant="body2" color="#166534" sx={{ mt: 0.25, fontSize: 13 }}>
-                            <strong>DIR-PE-FR-003_{detail?.code}_{detail?.term?.year}.xlsx</strong>
+                            <strong>{detail?.metadata?.drive_sync?.official_file_name || `DIR-PE-FR-003_${detail?.code}_${detail?.term?.year}.xlsx`}</strong>
+                            {detail?.metadata?.drive_sync?.official_version && <span> · Versión {detail.metadata.drive_sync.official_version}</span>}
                             {detail?.metadata?.drive_sync?.synced_at && (
                               <span> · Actualizado: {new Date(detail.metadata.drive_sync.synced_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                             )}
@@ -6412,6 +6415,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               }}
                             />
                           </Tooltip>
+                        ) : !detail?.metadata?.drive_sync?.official_file_id || detail?.metadata?.drive_sync?.pending_version ? (
+                          <Chip label="Excel pendiente de sincronizar" sx={{ bgcolor: '#fff3d6', color: '#805412', fontWeight: 750 }} />
                         ) : (
                           <Chip
                             icon={<CheckCircle sx={{ color: '#16a34a !important', fontSize: 20 }} />}
@@ -6470,6 +6475,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                     </Stack>
                   </Paper>
                 </Paper>
+
+                <OfficialWorkbookVersions versions={detail?.official_workbook_versions || []} />
 
                 {/* TABLA DE ACTAS DE REUNIÓN VINCULADAS AL PLAN (CONSULTA DRIVE) */}
                 <Paper

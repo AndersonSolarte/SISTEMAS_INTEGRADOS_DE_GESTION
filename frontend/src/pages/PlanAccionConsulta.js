@@ -626,7 +626,7 @@ export default function PlanAccionConsulta({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `DIR-PE-FR-003_${selectedPlan.code}_${selectedPlan.term?.year || ''}.xlsx`;
+      anchor.download = blob.downloadName || `DIR-PE-FR-003_${selectedPlan.code}_${selectedPlan.term?.year || ''}.xlsx`;
       anchor.click();
       URL.revokeObjectURL(url);
       enqueueSnackbar('Formato institucional DIR-PE-FR-003 descargado exitosamente.', { variant: 'success' });

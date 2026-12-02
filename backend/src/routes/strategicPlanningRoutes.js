@@ -2,6 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { auth } = require('../middlewares/auth');
 const { requireStrategicPermission: permit } = require('../middlewares/strategicPlanningPermission');
+const { actionPlanReadAccess } = require('../middlewares/actionPlanReadAccess');
 const c = require('../controllers/strategicPlanningController');
 
 const router = express.Router();
@@ -56,7 +57,7 @@ router.delete('/terms/:termId', permit('pei_configurar'), c.deleteTerm);
 router.get('/action-plans', permit(), c.listActionPlans);
 router.get('/my-action-plans', permit(), c.getMyActionPlans);
 router.post('/action-plans', permit('pei_formular'), c.createActionPlan);
-router.get('/action-plans/:id', permit(), c.getActionPlan);
+router.get('/action-plans/:id', permit(), actionPlanReadAccess, c.getActionPlan);
 router.patch('/action-plans/:id', permit('pei_formular'), c.updateActionPlan);
 router.put('/action-plans/:id/stage1-timeline', permit('pei_formular'), c.updateStage1Timeline);
 router.delete('/action-plans/:id', permit('pei_formular'), c.deleteActionPlan);
@@ -78,7 +79,7 @@ router.post('/action-plans/:id/transitions', permit(), c.transitionActionPlan);
 router.post('/action-plans/:id/chat-messages', permit(), c.sendActionPlanChatMessage);
 router.post('/action-plans/:id/chat-clear', permit(), c.clearActionPlanChat);
 router.post('/action-plans/:id/transfer-leader', permit('pei_formular'), c.transferLeader);
-router.get('/action-plans/:id/export', permit(), c.exportActionPlan);
+router.get('/action-plans/:id/export', permit(), actionPlanReadAccess, c.exportActionPlan);
 router.post('/action-plans/:id/sync-drive-excel', permit('pei_formular'), c.syncPlanDriveExcel);
 router.put('/action-items/:itemId/monitoring/:periodId', permit('pei_seguimiento'), c.saveMonitoring);
 

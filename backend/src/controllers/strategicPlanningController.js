@@ -78,11 +78,7 @@ const PRIVATE_ROOT = path.resolve(process.env.SIAC_PEI_TEMP_DIR || path.join(__d
 const SIGNATURE_ROOT = path.join(PRIVATE_ROOT, '_signatures');
 const ensureDir = (dir) => fs.mkdirSync(dir, { recursive: true });
 const ok = (res, data, message = '') => res.json({ success: true, message, data });
-const fail = (res, error) => res.status(error.statusCode || 500).json({
-  success: false,
-  message: error.message || 'Error interno',
-  data: error.data || undefined
-});
+const fail = require('../services/strategicPlanningPublicError').sendPlanningError;
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (error) { console.error('PEI:', error); fail(res, error); } };
 const hashObject = (value) => sha256(Buffer.from(JSON.stringify(value)));
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
@@ -896,6 +892,7 @@ const getMyActionPlans = wrap(async (req, res) => {
 });
 
 const listActionPlans = wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const includeItems = req.query.includeItems === 'true';
   const reconcileLegacy = req.query.reconcileLegacy === 'true';
   const plans = await findActionPlans({ ...req.query, includeItems, reconcileLegacy });
@@ -1011,6 +1008,9 @@ const getActionPlan = wrap(async (req, res) => {
 
   const coItems = await findCoResponsibleActivitiesForPlan(actionPlan).catch(() => []);
   actionPlan.setDataValue('co_responsible_items', coItems);
+  actionPlan.setDataValue('official_workbook_versions', await require('../models').StrategicOfficialWorkbookVersion.findAll({
+    where: { action_plan_id: actionPlan.id }, attributes: ['id', 'version', 'file_name', 'drive_file_id', 'synced_at', 'created_at', 'adopted_legacy'], order: [['version', 'DESC']]
+  }));
 
   ok(res, actionPlan);
 });
@@ -1550,7 +1550,10 @@ const approveActionItemChange = wrap(async (req, res) => {
     requestId: req.params.requestId, expectedRevision: req.body.expected_revision });
   const actionPlan = await StrategicActionPlan.findByPk(req.params.id);
   await refreshActionRepository(actionPlan.term_id, req, 'activity_change_approved').catch(error => console.warn('[ActivityReview] Repositorio pendiente:', error.message));
-  syncSinglePlanOfficialWorkbook(actionPlan.id).catch(error => console.warn('[ActivityReview] Excel pendiente:', error.message));
+  result.workbook_sync = await syncSinglePlanOfficialWorkbook(actionPlan.id).catch(error => {
+    console.warn('[ActivityReview] Excel pendiente:', error.message);
+    return { synchronized: false, message: 'La actividad se aprobó; la sincronización del Excel está pendiente.' };
+  });
   ensureActivityFoldersInDrive(result.item.id).catch(error => console.warn('[ActivityReview] Carpeta pendiente:', error.message));
   ok(res, result, 'Cambio aprobado. La actividad oficial ya está actualizada para todos.');
 });
@@ -3718,35 +3721,13 @@ const confirmHistorical = wrap(async (req, res) => {
 });
 
 const exportActionPlan = wrap(async (req, res) => {
-  const actionPlan = await StrategicActionPlan.findByPk(req.params.id, {
-    include: [
-      {
-        model: StrategicTerm, as: 'term',
-        include: [
-          { model: StrategicPlan, as: 'strategicPlan' },
-          { model: StrategicMonitoringPeriod, as: 'monitoringPeriods' }
-        ]
-      },
-      { model: StrategicCatalogItem, as: 'organizationalUnit' },
-      {
-        model: StrategicActionItem, as: 'items',
-        where: { deleted_at: null },
-        required: false,
-        include: [
-          {
-            model: StrategicMonitoringResult, as: 'monitoringResults',
-            required: false,
-            include: [{ model: StrategicMonitoringPeriod, as: 'period' }]
-          }
-        ]
-      }
-    ]
-  });
-  if (!actionPlan) throw Object.assign(new Error('Plan no encontrado.'), { statusCode: 404 });
-  const buffer = await buildOfficialWorkbook(actionPlan);
+  const version = await require('../services/actionPlanRepositoryDriveService').prepareOfficialWorkbookVersion(req.params.id);
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="DIR-PE-FR-003_${actionPlan.code}_${actionPlan.term?.year || ''}.xlsx"`);
-  res.send(buffer);
+  res.setHeader('Content-Disposition', `attachment; filename="${version.file_name}"`);
+  res.setHeader('X-Official-Workbook-Version', String(version.version));
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Official-Workbook-Version');
+  res.send(version.workbook_content);
 });
 
 const syncPlanDriveExcel = wrap(async (req, res) => {
@@ -3754,7 +3735,7 @@ const syncPlanDriveExcel = wrap(async (req, res) => {
   if (!actionPlan) throw Object.assign(new Error('Plan de Acción no encontrado.'), { statusCode: 404 });
   const result = await syncSinglePlanOfficialWorkbook(actionPlan.id);
   await audit(req, 'action_plan.sync_drive_excel', 'action_plan', actionPlan.id, null, result, 'Sincronización manual de Plan de Acción Oficial DIR-PE-FR-003 en Drive');
-  ok(res, result, 'Plan de acción sincronizado exitosamente con Google Drive.');
+  ok(res, result, result.message || (result.synchronized ? 'Plan de acción sincronizado con Google Drive.' : 'La sincronización del Excel está pendiente.'));
 });
 
 const analytics = wrap(async (req, res) => {

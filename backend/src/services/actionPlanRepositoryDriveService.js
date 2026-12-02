@@ -164,6 +164,15 @@ const buildPedFolderName = (plan) => {
 
 const driveEscape = (value) => String(value).replace(/'/g, "\\'");
 const contentHash = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+const officialIndicatorValues = item => {
+  const indicators = getActiveIndicators(item).filter(indicator => indicator.kind !== 'principal');
+  if (!indicators.length) return { tipo_indicador: item.indicator_type, indicador: item.indicator, meta: item.target };
+  return {
+    tipo_indicador: indicators.map(indicator => indicator.shortLabel).join('\n\n'),
+    indicador: indicators.map(indicator => item.custom_values?.[`indicador${indicator.shortLabel}`] ?? indicator.indicator).join('\n\n'),
+    meta: indicators.map(indicator => item.custom_values?.[`meta${indicator.shortLabel}`] ?? indicator.target).join('\n\n')
+  };
+};
 const repositoryPropertyValue = (key) => {
   const value = String(key);
   if (Buffer.byteLength(REPOSITORY_PROPERTY, 'utf8') + Buffer.byteLength(value, 'utf8') <= MAX_APP_PROPERTY_BYTES) {
@@ -172,7 +181,7 @@ const repositoryPropertyValue = (key) => {
   return `sha256:${crypto.createHash('sha256').update(value).digest('hex')}`;
 };
 
-const findByRepositoryKey = async (drive, parentId, key, mimeType, expectedName = '') => {
+const findByRepositoryKey = async (drive, parentId, key, mimeType, expectedName = '', { allowPrefix = true } = {}) => {
   const propertyValue = repositoryPropertyValue(key);
   const mimeQuery = mimeType ? ` and mimeType='${driveEscape(mimeType)}'` : '';
   const response = await drive.files.list({
@@ -195,7 +204,7 @@ const findByRepositoryKey = async (drive, parentId, key, mimeType, expectedName 
   if (byName.data.files?.[0]) return byName.data.files[0];
 
   // Si el nombre anterior fue truncado a 48 caracteres o modificado, buscar por prefijo
-  if (safeName.length > 40) {
+  if (allowPrefix && safeName.length > 40) {
     const prefix = safeName.slice(0, 42);
     const byPrefix = await drive.files.list({
       q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and name contains '${driveEscape(prefix)}'`,
@@ -247,12 +256,13 @@ const ensureFolder = async (drive, { parentId, name, key, legacyParentIds = [] }
   return created.data.id;
 };
 
-const upsertFile = async (drive, { parentId, name, key, mimeType, buffer, hash }, counters) => {
-  const found = await findByRepositoryKey(drive, parentId, key, null, name);
+const upsertFile = async (drive, { parentId, name, key, mimeType, buffer, hash, immutable = false }, counters) => {
+  const found = await findByRepositoryKey(drive, parentId, key, null, name, { allowPrefix: !immutable });
   if (found?.appProperties?.contentHash === hash) {
     counters.files_unchanged += 1;
     return found.id;
   }
+  if (found && immutable) throw new Error('La versión de Excel ya existe con un contenido diferente; no se sobrescribió.');
   const requestBody = {
     name: repositoryName(name, 180),
     appProperties: { [REPOSITORY_PROPERTY]: repositoryPropertyValue(key), contentHash: String(hash) }
@@ -512,6 +522,7 @@ const findCoResponsibleActivitiesForPlan = async (actionPlan, catalogMap = new M
           indicador: item.indicator,
           target: item.target,
           meta: item.target,
+          ...officialIndicatorValues(item),
           starts_on: item.starts_on,
           ends_on: item.ends_on,
           fecha_inicio: item.starts_on,
@@ -618,7 +629,7 @@ const resolveItemStrategicObjectiveAndGuideline = (item, elementMap, elements = 
   };
 };
 
-const buildOfficialWorkbook = async (actionPlan) => {
+const buildOfficialWorkbookData = async (actionPlan) => {
   let planId = actionPlan.term?.strategic_plan_id || actionPlan.term?.strategicPlan?.id;
   if (!planId && actionPlan.term_id) {
     try {
@@ -640,7 +651,7 @@ const buildOfficialWorkbook = async (actionPlan) => {
   const catalogMap = new Map(catalogItems.map((c) => [String(c.id), c.name]));
   const elementMap = new Map(elements.map((e) => [String(e.id), `${e.code ? e.code + ' ' : ''}${e.name}`]));
 
-  const activities = (actionPlan.items || []).map((item) => {
+  const activities = [...(actionPlan.items || [])].sort((a, b) => String(a.code).localeCompare(String(b.code))).map((item) => {
     const sorted = [...(item.monitoringResults || [])].sort((a, b) => (a.period?.position || 0) - (b.period?.position || 0));
 
     const { objText, guideText } = resolveItemStrategicObjectiveAndGuideline(item, elementMap, elements);
@@ -653,11 +664,9 @@ const buildOfficialWorkbook = async (actionPlan) => {
       objetivo_estrategico: objText,
       lineamiento_estrategico: guideText,
       actividad: item.activity,
-      tipo_indicador: item.indicator_type,
+      ...officialIndicatorValues(item),
       fecha_inicio: item.starts_on,
       fecha_fin: item.ends_on,
-      indicador: item.indicator,
-      meta: item.target,
       responsable: actionPlan.organizationalUnit?.name,
       corresponsable: resolvedCo,
       avance_ip: sorted[0]?.physical_progress,
@@ -669,12 +678,18 @@ const buildOfficialWorkbook = async (actionPlan) => {
 
   const coActivities = await findCoResponsibleActivitiesForPlan(actionPlan, catalogMap, elementMap, elements);
 
-  return generatePlanAccionBuffer({
+  return {
     planData: { anio: actionPlan.term?.year || new Date().getFullYear(), codigoPlan: actionPlan.code, responsable: actionPlan.organizationalUnit?.name },
     actividades: activities,
-    corresponsabilidades: coActivities
-  });
+    corresponsabilidades: coActivities,
+    revisionState: { planId: actionPlan.id, termId: actionPlan.term_id,
+      items: [...(actionPlan.items || [])].sort((a, b) => String(a.id || a.code).localeCompare(String(b.id || b.code))).map(item => ({
+        id: item.id, version: item.version, ...require('./actionItemChangePolicy').snapshot(item.toJSON ? item.toJSON() : item)
+      })) }
+  };
 };
+
+const buildOfficialWorkbook = async actionPlan => generatePlanAccionBuffer(await buildOfficialWorkbookData(actionPlan));
 
 const buildRepositoryEntries = (assignments = [], actionPlans = []) => {
   const plansByUnit = new Map(actionPlans
@@ -858,13 +873,7 @@ const syncActionPlanRepositoryTerm = async (termId) => {
 
   for (const context of planContexts) {
     const { actionPlan, minutesFolder, officialFolder, activityFolders } = context;
-    const workbook = await buildOfficialWorkbook(actionPlan);
-    await upsertFile(drive, {
-      parentId: officialFolder, name: `DIR-PE-FR-003_${actionPlan.code}_${term.year}.xlsx`,
-      key: `action-repository:official-file:${actionPlan.id}`,
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      buffer: workbook, hash: contentHash(workbook)
-    }, counters);
+    await syncVersionedOfficialWorkbook(actionPlan.id, { drive, parentId: officialFolder, counters, year: term.year });
 
     const usedMinuteNames = new Set();
     for (const meeting of actionPlan.meetings || []) {
@@ -988,7 +997,7 @@ const syncSinglePlanOfficialWorkbook = async (actionPlanId) => {
     ]
   });
 
-  if (!actionPlan || !actionPlan.term) {
+  if (!actionPlan || actionPlan.deleted_at || !actionPlan.term) {
     throw Object.assign(new Error('Plan de Acción no encontrado.'), { statusCode: 404 });
   }
 
@@ -996,8 +1005,10 @@ const syncSinglePlanOfficialWorkbook = async (actionPlanId) => {
   const plan = term.strategicPlan;
   const rootId = process.env[ROOT_ENV] || plan?.drive_root_id || process.env.SIAC_PEI_DRIVE_ROOT_ID;
   if (!rootId) {
+    const pending = await prepareOfficialWorkbookVersion(actionPlanId);
     return {
       synchronized: false,
+      version: pending.version,
       skipped: true,
       reason: 'No hay carpeta raíz de Google Drive configurada.'
     };
@@ -1009,8 +1020,10 @@ const syncSinglePlanOfficialWorkbook = async (actionPlanId) => {
     await verifyRepositoryRoot(drive, rootId);
   } catch (err) {
     console.warn('[Drive Auto-sync warning]:', err.message);
+    const pending = await prepareOfficialWorkbookVersion(actionPlanId);
     return {
       synchronized: false,
+      version: pending.version,
       error: err.message
     };
   }
@@ -1050,50 +1063,48 @@ const syncSinglePlanOfficialWorkbook = async (actionPlanId) => {
     key: `action-repository:official:${unitScope}`
   }, counters);
 
-  const workbook = await buildOfficialWorkbook(actionPlan);
-  const fileName = `DIR-PE-FR-003_${actionPlan.code}_${term.year}.xlsx`;
-  const fileHash = contentHash(workbook);
+  return syncVersionedOfficialWorkbook(actionPlanId, { drive, parentId: officialFolder, counters, year: term.year });
+};
 
-  const driveFileId = await upsertFile(drive, {
-    parentId: officialFolder,
-    name: fileName,
-    key: `action-repository:official-file:${actionPlan.id}`,
-    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    buffer: workbook,
-    hash: fileHash
-  }, counters);
+let officialVersionService;
+const getOfficialWorkbookVersionService = () => {
+  if (!officialVersionService) {
+    const { sequelize } = require('../config/database');
+    officialVersionService = require('./officialWorkbookVersionService').createOfficialWorkbookVersionService({
+      sequelize, Plan: StrategicActionPlan, Version: require('../models').StrategicOfficialWorkbookVersion,
+      loadData: async (id, transaction) => {
+        const source = await StrategicActionPlan.findByPk(id, { transaction, include: [
+          { model: StrategicTerm, as: 'term', include: [{ model: StrategicPlan, as: 'strategicPlan' }] },
+          { model: StrategicCatalogItem, as: 'organizationalUnit' },
+          { model: StrategicActionItem, as: 'items', where: { deleted_at: null }, required: false,
+            include: [{ model: StrategicMonitoringResult, as: 'monitoringResults', required: false,
+              include: [{ model: StrategicMonitoringPeriod, as: 'period' }] }] }
+        ] });
+        return buildOfficialWorkbookData(source);
+      },
+      generate: generatePlanAccionBuffer,
+      fileName: (plan, data, version) => `${repositoryName(`DIR-PE-FR-003_${plan.code}`, 130)}_${data.planData.anio}_V${version}.xlsx`,
+      findLegacy: (plan, context) => findByRepositoryKey(context.drive, context.parentId, `action-repository:official-file:${plan.id}`, null,
+        `DIR-PE-FR-003_${plan.code}_${context.year || plan.metadata?.legacy_year || ''}.xlsx`),
+      upload: (version, context) => upsertFile(context.drive, { parentId: context.parentId, name: version.file_name,
+        key: `action-repository:official-file:${version.action_plan_id}:v:${version.version}`, immutable: true,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: version.workbook_content, hash: version.file_hash }, context.counters)
+    });
+  }
+  return officialVersionService;
+};
 
-  const driveSync = {
-    official_file_id: driveFileId,
-    official_file_name: fileName,
-    folder_id: officialFolder,
-    folder_name: 'PLAN DE ACCIÓN OFICIAL DIR-PE-FR-003',
-    synced_at: new Date().toISOString(),
-    hash: fileHash,
-    storage_quota_limited: !driveFileId
-  };
-
-  actionPlan.metadata = {
-    ...(actionPlan.metadata || {}),
-    drive_sync: driveSync
-  };
-  await actionPlan.update({ metadata: actionPlan.metadata });
-
-  return {
-    synchronized: true,
-    storageQuotaLimited: !driveFileId,
-    fileId: driveFileId,
-    fileName,
-    folderId: officialFolder,
-    folderUrl: `https://drive.google.com/drive/folders/${officialFolder}`,
-    syncedAt: driveSync.synced_at,
-    message: !driveFileId
-      ? 'Carpeta oficial preparada en Google Drive. Para alojar el archivo Excel directamente en la nube, Google requiere que la carpeta esté en una Unidad Compartida (Shared Drive) o vincular la cuenta institucional con OAuth.'
-      : 'Plan de Acción Oficial DIR-PE-FR-003 sincronizado con Drive.'
-  };
+const prepareOfficialWorkbookVersion = id => getOfficialWorkbookVersionService().prepare(id);
+const syncVersionedOfficialWorkbook = async (id, context) => {
+  const result = await getOfficialWorkbookVersionService().sync(id, context);
+  return { ...result, message: result.synchronized
+    ? `Versión ${result.version} del Plan de Acción sincronizada. Se conservaron las versiones anteriores.`
+    : 'No se pudo alojar la nueva versión en Drive. La versión anterior se conserva; puede reintentar la sincronización.' };
 };
 
 module.exports = {
+  prepareOfficialWorkbookVersion,
+  upsertFile,
   syncActionPlanRepositoryTerm,
   syncSinglePlanOfficialWorkbook,
   repositoryName,

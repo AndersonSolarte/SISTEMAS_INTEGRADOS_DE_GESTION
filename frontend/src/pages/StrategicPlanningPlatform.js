@@ -1,5 +1,9 @@
 import ActionPlanLeaderSelect from '../components/ActionPlanLeaderSelect';
 import PendingActivityChangesBadge from '../components/PendingActivityChangesBadge';
+import useLiveActionPlanList from '../hooks/useLiveActionPlanList';
+import { useAuth } from '../context/AuthContext';
+import ActionPlanListToolbar from '../components/ActionPlanListToolbar';
+import { actionPlanStatusOptions, filterActionPlanStatus } from '../utils/actionPlanStatusFilter';
 import { actionPlanLeader, applySavedPlanLeader } from '../utils/actionPlanLeader';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { filterActionPlanUnits } from '../utils/actionPlanSearch';
@@ -11,8 +15,8 @@ import {
 } from '@mui/material';
 import {
   AccessTimeOutlined, Add, Analytics, ArrowBack, AutoAwesome, ArrowDownward, ArrowUpward, AssessmentOutlined, AssignmentOutlined, CalendarTodayOutlined, Close, MoreTime, CheckCircleOutline, CloudSync, CorporateFare,
-  DeleteOutline, Description, VisibilityOff, WarningAmber, Download, DragIndicator, EditOutlined, FolderOutlined, GridView, LockOutlined, OpenInNew, Payments, PlaylistAddCheckOutlined, Search,
-  SettingsOutlined, SwapHoriz, TableRows, Timeline, UploadFile, ViewWeekOutlined
+  DeleteOutline, Description, VisibilityOff, WarningAmber, Download, DragIndicator, EditOutlined, FolderOutlined, LockOutlined, OpenInNew, Payments, PlaylistAddCheckOutlined, Search,
+  SettingsOutlined, SwapHoriz, Timeline, UploadFile, ViewWeekOutlined
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import strategicPlanningService from '../services/strategicPlanningService';
@@ -97,6 +101,7 @@ const formatCop = (value) => {
 };
 
 export default function StrategicPlanningPlatform({ onBack }) {
+  const { user } = useAuth();
   const { enqueueSnackbar } = useSnackbar();
   const [space, setSpace] = useState('configuration');
   const [loading, setLoading] = useState(true);
@@ -343,6 +348,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
   const [pedWorkspaceOpen, setPedWorkspaceOpen] = useState(false);
   const [selectedActionTermId, setSelectedActionTermId] = useState('');
   const [dependencySearch, setDependencySearch] = useState('');
+  const [actionStatusFilter, setActionStatusFilter] = useState('all');
   const [referenceSearch, setReferenceSearch] = useState('');
   const [dependencyView, setDependencyView] = useState('cards');
   const [actionPlanCreationContext, setActionPlanCreationContext] = useState(null);
@@ -355,6 +361,11 @@ export default function StrategicPlanningPlatform({ onBack }) {
   const [bulkDeleteConfirmText, setBulkDeleteConfirmText] = useState('');
   const [editActionPlanCandidate, setEditActionPlanCandidate] = useState(null);
   const [bulkActionLoading, setBulkActionLoading] = useState(false);
+
+  useLiveActionPlanList({
+    enabled: ['administrador', 'planeacion_efectividad'].includes(user?.role) && pedWorkspaceOpen && ['actions', 'monitoring'].includes(space) && !editorPlanId,
+    onPlans: setPlans
+  });
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -428,7 +439,11 @@ export default function StrategicPlanningPlatform({ onBack }) {
     });
   });
   const selectedActionUnits = [...selectedActionUnitsById.values()].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es'));
-  const visibleActionUnits = filterActionPlanUnits(selectedActionUnits, selectedYearPlans, dependencySearch);
+  const statusOptions = actionPlanStatusOptions(selectedActionUnits, selectedYearPlans, ACTION_PLAN_STATUS_INFO);
+  useEffect(() => {
+    if (!statusOptions.some(option => option.value === actionStatusFilter)) setActionStatusFilter('all');
+  }, [statusOptions, actionStatusFilter]);
+  const visibleActionUnits = filterActionPlanUnits(filterActionPlanStatus(selectedActionUnits, selectedYearPlans, actionStatusFilter), selectedYearPlans, dependencySearch);
   const standardCatalogs = [
     ['organizational_unit','Dependencias'], ['position','Cargos'], ['actor','Actores'],
     ['macroactivity','Macroactividades'], ['meeting_location','Lugares de reunión'], ['reference_status','Estados de referencia']
@@ -2903,28 +2918,8 @@ export default function StrategicPlanningPlatform({ onBack }) {
 
           return (
             <Paper variant="outlined" sx={{ mt: 2, borderRadius: 1.25, overflow: 'hidden', borderColor: '#dbe3ee' }}>
-              <Box sx={{ px: { xs: 1.75, md: 2.5 }, py: 2, bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                <Stack direction={{ xs: 'column', lg: 'row' }} justifyContent="space-between" alignItems={{ lg: 'center' }} gap={1.5}>
-                  <Stack direction="row" alignItems="center" spacing={1.5}>
-                    <Box sx={{ width: 30, height: 30, flexShrink: 0, borderRadius: '50%', bgcolor: '#0284c7', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 14, fontWeight: 900 }}>5</Box>
-                    <Typography variant="h6" fontWeight={950}>Planes de Acción por Dependencia ({visibleActionUnits.length})</Typography>
-                  </Stack>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1} sx={{ width: { xs: '100%', lg: 'auto' } }}>
-                    <TextField
-                      size="small"
-                      value={dependencySearch}
-                      onChange={(event) => setDependencySearch(event.target.value)}
-                      placeholder="Buscar por dependencia, cédula, nombre, cargo, correo o estado…"
-                      InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" sx={{ color: '#64748b' }} /></InputAdornment> }}
-                      sx={{ width: { xs: '100%', sm: 470 }, bgcolor: '#fff', '& .MuiOutlinedInput-root': { borderRadius: 2.25 } }}
-                    />
-                    <Paper variant="outlined" sx={{ display: 'flex', p: 0.4, borderRadius: 2.25, bgcolor: '#eef3f8', borderColor: '#d6e0ea', flexShrink: 0 }}>
-                      <Button size="small" startIcon={<GridView />} onClick={() => setDependencyView('cards')} variant={dependencyView === 'cards' ? 'contained' : 'text'} sx={{ minWidth: 105, borderRadius: 1, textTransform: 'none', fontWeight: 850, boxShadow: dependencyView === 'cards' ? '0 3px 9px rgba(37,99,235,.18)' : 'none' }}>Tarjetas</Button>
-                      <Button size="small" startIcon={<TableRows />} onClick={() => setDependencyView('table')} variant={dependencyView === 'table' ? 'contained' : 'text'} sx={{ minWidth: 95, borderRadius: 1, textTransform: 'none', fontWeight: 850, boxShadow: dependencyView === 'table' ? '0 3px 9px rgba(37,99,235,.18)' : 'none' }}>Tabla</Button>
-                    </Paper>
-                  </Stack>
-                </Stack>
-              </Box>
+              <ActionPlanListToolbar query={dependencySearch} onQuery={setDependencySearch} status={actionStatusFilter} onStatus={setActionStatusFilter}
+                view={dependencyView} onView={setDependencyView} options={statusOptions} count={visibleActionUnits.length} total={selectedActionUnits.length} year={selectedActionTerm.year} />
               {dependencyView === 'cards' ? <Box sx={{ p: { xs: 1.5, md: 2 }, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))', xl: 'repeat(3,minmax(0,1fr))' }, gap: 1.25, maxHeight: 650, overflowY: 'auto' }}>
                 {visibleActionUnits.map((unit) => {
                   const actionPlan = selectedYearPlans.find((item) => String(item.catalog_item_id || item.organizationalUnit?.id) === String(unit.id));
@@ -3103,7 +3098,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
                   </TableBody>
                 </Table>
               </TableContainer></Box>}
-              {!visibleActionUnits.length && <Box sx={{ p: 4, textAlign: 'center' }}><Typography fontWeight={900}>{selectedActionUnits.length ? 'No se encontraron dependencias' : `Aún no hay dependencias ni planes en ${selectedActionTerm.year}`}</Typography><Typography variant="body2" color="text.secondary">{selectedActionUnits.length ? 'Cambie el texto de búsqueda.' : 'Configure las dependencias que participarán en esta vigencia.'}</Typography>{!selectedActionUnits.length && <Button sx={{ mt: 1.5 }} variant="outlined" onClick={() => { setSelectedReferenceTermId(selectedActionTerm.id); setSpace('references'); }}>Configurar dependencias</Button>}</Box>}
+              {!visibleActionUnits.length && <Box sx={{ p: 4, textAlign: 'center' }}><Typography fontWeight={900}>{selectedActionUnits.length ? 'No se encontraron dependencias' : `Aún no hay dependencias ni planes en ${selectedActionTerm.year}`}</Typography><Typography variant="body2" color="text.secondary">{selectedActionUnits.length ? 'Pruebe otro estado o cambie el texto de búsqueda.' : 'Configure las dependencias que participarán en esta vigencia.'}</Typography>{!selectedActionUnits.length && <Button sx={{ mt: 1.5 }} variant="outlined" onClick={() => { setSelectedReferenceTermId(selectedActionTerm.id); setSpace('references'); }}>Configurar dependencias</Button>}</Box>}
             </Paper>
           );
         })()}
@@ -3204,6 +3199,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
                             <TableCell><Chip size="small" label={actionPlan.code} sx={{ fontWeight: 800, bgcolor: '#f1f5f9' }} /></TableCell>
                             <TableCell align="center">
                               <Chip size="small" color={statusObj.color} label={statusObj.label} sx={{ fontWeight: 900 }} />
+                              <PendingActivityChangesBadge count={actionPlan.pending_activity_changes} />
                             </TableCell>
                             <TableCell align="center" sx={{ fontWeight: 800 }}>{actionItems.length}</TableCell>
                             <TableCell>
