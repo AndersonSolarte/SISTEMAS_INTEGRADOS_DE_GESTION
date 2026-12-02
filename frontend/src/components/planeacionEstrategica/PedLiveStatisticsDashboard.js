@@ -1,3 +1,4 @@
+import ResponsiveMetricGrid from '../ResponsiveMetricGrid';
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -779,7 +780,11 @@ function MetricCard({ label, value, icon, color, gradient, shadow, suffix = '' }
     <Paper
       elevation={0}
       sx={{
-        p: 2.8,
+        p: { xs: 2, md: 2.8 },
+        minWidth: 0,
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
         ...buildInteractiveKpiCardSx({
           borderColor: `${color}28`,
           hoverBorderColor: `${color}88`,
@@ -820,10 +825,10 @@ function MetricCard({ label, value, icon, color, gradient, shadow, suffix = '' }
       >
         {icon}
       </Box>
-      <Typography sx={{ position: 'relative', zIndex: 1, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, mb: 1 }}>
+      <Typography sx={{ position: 'relative', zIndex: 1, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, mb: 1, minHeight: '2.8em', lineHeight: 1.4, overflowWrap: 'anywhere' }}>
         {label}
       </Typography>
-      <Typography className="kpi-value" sx={{ position: 'relative', zIndex: 1, fontSize: 40, lineHeight: 1, fontWeight: 900, color, letterSpacing: -1.5, fontVariantNumeric: 'tabular-nums' }}>
+      <Typography className="kpi-value" sx={{ position: 'relative', zIndex: 1, mt: 'auto', fontSize: 'clamp(28px, 2.4vw, 40px)', lineHeight: 1, fontWeight: 900, color, letterSpacing: -1.5, fontVariantNumeric: 'tabular-nums' }}>
         {suffix ? formatPercent(value) : formatNumber(value)}
       </Typography>
     </Paper>
@@ -1371,19 +1376,19 @@ function EstadisticaTab({ rows, metrics }) {
     <Stack spacing={3}>
       <Box>
         <SectionTitle title="Estadística Planes de Acción" subtitle="Resumen ejecutivo de estructura, avance y ejecución general del Plan Estratégico de Desarrollo." />
-        <Box sx={{ display: 'grid', gap: 2.2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', xl: 'repeat(4,1fr)' } }}>
+        <ResponsiveMetricGrid columns={4}>
           {STRUCTURE_CARDS.map((card) => <MetricCard key={card.key} {...card} value={metrics[card.key]} />)}
-        </Box>
+        </ResponsiveMetricGrid>
       </Box>
 
       <Box>
         <SectionTitle title="Estado de Avance" subtitle="Semáforo general de actividades e indicadores del Plan de Acción." />
-        <Box sx={{ display: 'grid', gap: 2.2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(3,1fr)', xl: 'repeat(5,1fr)' } }}>
+        <ResponsiveMetricGrid columns={5}>
           {STATUS_CARDS.map((card) => <MetricCard key={card.key} {...card} value={metrics[card.key]} />)}
-        </Box>
+        </ResponsiveMetricGrid>
       </Box>
 
-      <Box sx={{ display: 'grid', gap: 2.2, gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' } }}>
+      <ResponsiveMetricGrid columns={2} minCardWidth={380}>
         <Paper elevation={0} sx={{ p: { xs: 1.5, md: 1.8 }, borderRadius: 3, border: '1px solid #e2e8f0' }}>
           <SectionTitle title="Distribución por Estado" subtitle="Cantidad de registros según el avance total reportado." />
           <Box sx={{ width: '100%', height: { xs: 250, md: 280 } }}>
@@ -1418,7 +1423,7 @@ function EstadisticaTab({ rows, metrics }) {
             </ResponsiveContainer>
           </Box>
         </Paper>
-      </Box>
+      </ResponsiveMetricGrid>
     </Stack>
   );
 }
@@ -3272,7 +3277,7 @@ export default function PedLiveStatisticsDashboard({ onBack }) {
 
   return (
     <Fade in timeout={300}>
-      <Box sx={{ width: '100%', pb: 6 }}>
+      <Box sx={{ width: '100%', minWidth: 0, pb: 6 }}>
         {/* BANNER INSTITUCIONAL PED EN VIVO */}
         <Paper
           elevation={0}

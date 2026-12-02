@@ -1,7 +1,7 @@
 import ActionPlanDraftDialog from './meetingMinute/ActionPlanDraftDialog';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Box, Drawer, AppBar, Toolbar, List, Typography, IconButton, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Avatar, Chip, Divider, Tooltip, Collapse, Badge } from '@mui/material';
+import { Box, Drawer, AppBar, Toolbar, List, Typography, IconButton, ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Avatar, Chip, Divider, Tooltip, Collapse, Badge, useMediaQuery, useTheme } from '@mui/material';
 import {
   Menu as MenuIcon, DashboardCustomize as DashboardIcon,
   Verified as CheckIcon, Logout as LogoutIcon, Settings as SettingsIcon,
@@ -42,7 +42,7 @@ function DashboardLayout() {
   const { user, logout, refreshProfile } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
-  const [collapsed, setCollapsed] = useState(() => {
+  const [sidebarCollapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('siac_sidebar_collapsed') === 'true';
     } catch (_) {
@@ -58,7 +58,12 @@ function DashboardLayout() {
     });
   };
 
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('lg'));
+  const collapsed = isDesktop && sidebarCollapsed;
   const currentDrawerWidth = collapsed ? 72 : 280;
+
+  useEffect(() => { setMobileOpen(false); }, [location.pathname, location.search, isDesktop]);
   const [openPlaneacionEstrategica, setOpenPlaneacionEstrategica] = useState(false);
   const [openGestionInformacion, setOpenGestionInformacion] = useState(false);
   const [openGestionProcesos, setOpenGestionProcesos] = useState(false);
@@ -1192,20 +1197,20 @@ function DashboardLayout() {
   );
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+    <Box sx={{ display: 'flex', minHeight: '100vh', width: '100%', minWidth: 0 }}>
       <AppBar
         position="fixed"
         elevation={0}
         sx={{
-          width: { sm: `calc(100% - ${currentDrawerWidth}px)` },
-          ml: { sm: `${currentDrawerWidth}px` },
+          width: { lg: `calc(100% - ${currentDrawerWidth}px)` },
+          ml: { lg: `${currentDrawerWidth}px` },
           bgcolor: 'white',
           borderBottom: '1px solid #e2e8f0',
           transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1), margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
         }}
       >
         <Toolbar variant="dense" sx={{ minHeight: 56 }}>
-          <IconButton color="primary" edge="start" onClick={() => setMobileOpen(!mobileOpen)} sx={{ mr: 2, display: { xs: 'flex', sm: 'none' } }}>
+          <IconButton color="primary" edge="start" onClick={() => setMobileOpen(!mobileOpen)} sx={{ mr: 2, display: { xs: 'flex', lg: 'none' } }}>
             <MenuIcon />
           </IconButton>
 
@@ -1213,7 +1218,7 @@ function DashboardLayout() {
             <IconButton
               onClick={toggleCollapsed}
               sx={{
-                display: { xs: 'none', sm: 'inline-flex' },
+                display: { xs: 'none', lg: 'inline-flex' },
                 mr: 2,
                 color: '#1e3a8a',
                 bgcolor: '#eff6ff',
@@ -1267,15 +1272,15 @@ function DashboardLayout() {
         </Toolbar>
       </AppBar>
       
-      <Box component="nav" sx={{ width: { sm: currentDrawerWidth }, flexShrink: { sm: 0 }, transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+      <Box component="nav" sx={{ width: { lg: currentDrawerWidth }, flexShrink: { lg: 0 }, transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }}>
         <Drawer
           variant="temporary"
           open={mobileOpen}
           onClose={() => setMobileOpen(!mobileOpen)}
           ModalProps={{ keepMounted: true }}
           sx={{
-            display: { xs: 'block', sm: 'none' },
-            '& .MuiDrawer-paper': { width: 280, border: 'none', bgcolor: '#0f1f3a' }
+            display: { xs: 'block', lg: 'none' },
+            '& .MuiDrawer-paper': { width: 280, maxWidth: 'calc(100vw - 24px)', border: 'none', bgcolor: '#0f1f3a' }
           }}
         >
           {drawer}
@@ -1283,7 +1288,7 @@ function DashboardLayout() {
         <Drawer
           variant="permanent"
           sx={{
-            display: { xs: 'none', sm: 'block' },
+            display: { xs: 'none', lg: 'block' },
             '& .MuiDrawer-paper': {
               width: currentDrawerWidth,
               border: 'none',
@@ -1301,9 +1306,11 @@ function DashboardLayout() {
       <Box
         component="main"
         sx={{
-          flexGrow: 1,
+          flex: '1 1 0%',
+          minWidth: 0,
+          maxWidth: '100%',
           p: { xs: 1.5, sm: 2, md: 2.5, lg: 3 },
-          width: { sm: `calc(100% - ${currentDrawerWidth}px)` },
+          width: { lg: `calc(100% - ${currentDrawerWidth}px)` },
           bgcolor: '#f8fafc',
           minHeight: '100vh',
           boxSizing: 'border-box',

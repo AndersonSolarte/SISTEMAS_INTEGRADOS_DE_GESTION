@@ -325,10 +325,13 @@ const theme = createTheme({
       },
     },
 
+    MuiStack: { styleOverrides: { root: { minWidth: 0 } } },
+    MuiGrid: { styleOverrides: { root: { minWidth: 0 } } },
+
     /* Table */
     MuiTableContainer: {
       styleOverrides: {
-        root: { borderRadius: 12, border: `1px solid ${tokens.slate[200]}` },
+        root: { borderRadius: 12, border: `1px solid ${tokens.slate[200]}`, width: '100%', maxWidth: '100%', minWidth: 0, overflowX: 'auto', overscrollBehaviorX: 'contain' },
       },
     },
     MuiTableHead: {
