@@ -32,6 +32,7 @@ import PlanAccionConsulta from './PlanAccionConsulta';
 import { relationRole, matchingRelations, filterRelatedOptions, relatedChanges } from '../utils/strategicActivityRelations';
 import { actionPlanFormFields } from '../utils/actionPlanFormFields';
 import { getPlanEffectiveSchedule } from '../utils/strategicPlanSchedule';
+import ActionPlanCompletionCelebration, { usePlanCompletionCelebration } from '../components/ActionPlanCompletionCelebration';
 
 const ACTION_LABELS = {
   schedule_meeting: 'Programar reunión', start_formulation: 'Iniciar formulación',
@@ -1176,12 +1177,26 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
 
     return {
       totalActivities,
+      avgNumeric,
       avgProgress,
       totalEvidences,
       completedActivities,
       pendingActivities
     };
   }, [detail?.items]);
+
+  const completionCelebration = usePlanCompletionCelebration({
+    enabled: Boolean(
+      open
+      && tab === 'workflow'
+      && detail?.id
+      && (!planId || String(detail.id) === String(planId))
+      && !loading
+    ),
+    scopeKey: detail?.id ? `editor:${detail.id}` : '',
+    progressNumeric: kpiStats.avgNumeric,
+    totalActivities: kpiStats.totalActivities
+  });
 
   const schemaFields = useMemo(() => (Array.isArray(formSchema?.fields) ? formSchema.fields : []).filter((f) => f && f.active !== false), [formSchema?.fields]);
   const pedFields = useMemo(() => (activePed?.fieldDefinitions || platformPlan?.fieldDefinitions || []).filter((f) => f && f.active !== false), [activePed?.fieldDefinitions, platformPlan?.fieldDefinitions]);
@@ -9599,6 +9614,16 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           </Fab>
         </Tooltip>
       )}
+
+      <ActionPlanCompletionCelebration
+        open={completionCelebration.open}
+        onClose={completionCelebration.close}
+        planTitle={detail?.title || ''}
+        dependencyName={detail?.organizationalUnit?.name || ''}
+        year={detail?.term?.year || detail?.year || ''}
+        completedActivities={kpiStats.completedActivities}
+        totalActivities={kpiStats.totalActivities}
+      />
 
     </Dialog>
   );

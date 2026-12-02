@@ -67,6 +67,7 @@ import { useSnackbar } from 'notistack';
 import strategicPlanningService from '../../services/strategicPlanningService';
 import PedDataReferenceTables from './PedDataReferenceTables';
 import { getActionPlanProgressTone } from '../../utils/actionPlanTrafficLight';
+import ActionPlanCompletionCelebration, { usePlanCompletionCelebration } from '../ActionPlanCompletionCelebration';
 
 const PED_YEAR_WEIGHT = 14.28;
 
@@ -654,27 +655,175 @@ function SectionTitle({ title }) {
   );
 }
 
+const kpiProgressShimmerSx = {
+  position: 'relative',
+  overflow: 'hidden',
+  transition: 'width 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease',
+  '@keyframes pedKpiBarShimmer': {
+    '0%': { transform: 'translateX(-120%)' },
+    '100%': { transform: 'translateX(240%)' }
+  },
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '45%',
+    background: 'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.55) 50%, rgba(255,255,255,0) 100%)',
+    animation: 'pedKpiBarShimmer 3.2s linear infinite'
+  },
+  '@media (prefers-reduced-motion: reduce)': {
+    transition: 'none',
+    '&::after': {
+      animation: 'none',
+      display: 'none'
+    }
+  }
+};
+
+const buildInteractiveKpiCardSx = ({
+  borderColor,
+  hoverBorderColor,
+  background,
+  baseShadow,
+  hoverShadow,
+  ambientGlow,
+  iconHoverShadow,
+  isDark = false
+}) => ({
+  position: 'relative',
+  overflow: 'hidden',
+  borderRadius: 3.5,
+  border: `1.5px solid ${borderColor}`,
+  background,
+  boxShadow: baseShadow,
+  transition: 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease',
+  '&::before': {
+    content: '""',
+    position: 'absolute',
+    right: -48,
+    top: -48,
+    width: 170,
+    height: 170,
+    borderRadius: '50%',
+    background: ambientGlow,
+    opacity: isDark ? 0.55 : 0.35,
+    pointerEvents: 'none',
+    transition: 'opacity 0.35s ease, transform 0.35s ease'
+  },
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '48%',
+    background: isDark
+      ? 'linear-gradient(105deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.22) 50%, rgba(255,255,255,0) 100%)'
+      : 'linear-gradient(105deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.75) 50%, rgba(255,255,255,0) 100%)',
+    transform: 'translateX(-145%) skewX(-22deg)',
+    pointerEvents: 'none',
+    transition: 'transform 0.72s cubic-bezier(0.22, 1, 0.36, 1)'
+  },
+  '& .kpi-icon': {
+    transition: 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease'
+  },
+  '& .kpi-value': {
+    transition: 'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1)'
+  },
+  '& .kpi-top-bar': {
+    transition: 'opacity 0.28s ease, box-shadow 0.28s ease'
+  },
+  '&:hover': {
+    transform: 'translateY(-7px)',
+    borderColor: hoverBorderColor,
+    boxShadow: hoverShadow,
+    '&::before': {
+      opacity: 1,
+      transform: 'scale(1.12)'
+    },
+    '&::after': {
+      transform: 'translateX(265%) skewX(-22deg)'
+    },
+    '& .kpi-top-bar': {
+      opacity: 1
+    },
+    '& .kpi-icon': {
+      transform: 'scale(1.1) rotate(-3deg)',
+      ...(iconHoverShadow ? { boxShadow: iconHoverShadow } : {})
+    },
+    '& .kpi-value': {
+      transform: 'translateX(2px)'
+    }
+  },
+  '@media (prefers-reduced-motion: reduce)': {
+    transition: 'none',
+    '&::after': {
+      display: 'none'
+    },
+    '&:hover': {
+      transform: 'none',
+      '& .kpi-icon': {
+        transform: 'none'
+      },
+      '& .kpi-value': {
+        transform: 'none'
+      }
+    }
+  }
+});
+
 function MetricCard({ label, value, icon, color, gradient, shadow, suffix = '' }) {
   return (
     <Paper
       elevation={0}
       sx={{
         p: 2.8,
-        borderRadius: 3,
-        border: `1px solid ${color}22`,
-        background: '#fff',
-        boxShadow: '0 12px 30px rgba(15,23,42,.06)',
-        transition: 'transform .25s ease, box-shadow .25s ease',
-        '&:hover': { transform: 'translateY(-5px)', boxShadow: `0 18px 40px ${shadow}` }
+        ...buildInteractiveKpiCardSx({
+          borderColor: `${color}28`,
+          hoverBorderColor: `${color}88`,
+          background: 'linear-gradient(180deg, #ffffff 0%, #f9fbff 100%)',
+          baseShadow: '0 12px 30px rgba(15, 23, 42, 0.06)',
+          hoverShadow: `0 22px 44px ${shadow}`,
+          ambientGlow: `radial-gradient(circle, ${color}24 0%, ${color}05 58%, transparent 75%)`,
+          iconHoverShadow: `0 16px 32px ${shadow}`
+        })
       }}
     >
-      <Box sx={{ width: 58, height: 58, borderRadius: 2.5, display: 'grid', placeItems: 'center', background: gradient, boxShadow: `0 12px 25px ${shadow}`, mb: 1.8 }}>
+      <Box
+        className="kpi-top-bar"
+        sx={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 3.5,
+          background: gradient,
+          opacity: 0.72
+        }}
+      />
+      <Box
+        className="kpi-icon"
+        sx={{
+          position: 'relative',
+          zIndex: 1,
+          width: 58,
+          height: 58,
+          borderRadius: 2.5,
+          display: 'grid',
+          placeItems: 'center',
+          background: gradient,
+          boxShadow: `0 12px 25px ${shadow}`,
+          mb: 1.8
+        }}
+      >
         {icon}
       </Box>
-      <Typography sx={{ fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, mb: 1 }}>
+      <Typography sx={{ position: 'relative', zIndex: 1, fontSize: 11, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 1, mb: 1 }}>
         {label}
       </Typography>
-      <Typography sx={{ fontSize: 40, lineHeight: 1, fontWeight: 900, color, letterSpacing: -1.5 }}>
+      <Typography className="kpi-value" sx={{ position: 'relative', zIndex: 1, fontSize: 40, lineHeight: 1, fontWeight: 900, color, letterSpacing: -1.5, fontVariantNumeric: 'tabular-nums' }}>
         {suffix ? formatPercent(value) : formatNumber(value)}
       </Typography>
     </Paper>
@@ -866,14 +1015,14 @@ function MatrixTable({
         <Table stickyHeader size="small">
           <TableHead>
             <TableRow>
-              <TableCell sx={{ minWidth: 280, fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>{rowKey}</TableCell>
+              <TableCell sx={{ minWidth: 280, fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>{rowKey}</TableCell>
               {years.map((year) => (
-                <TableCell key={year} align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>
+                <TableCell key={year} align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>
                   <Typography sx={{ fontSize: 14, fontWeight: 900 }}>{year}</Typography>
                   <Typography sx={{ fontSize: 10, opacity: 0.85 }}>Año</Typography>
                 </TableCell>
               ))}
-              <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>{totalLabel}</TableCell>
+              <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>{totalLabel}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -1401,6 +1550,13 @@ function PlanesAccionTab({
     });
   };
 
+  const completionCelebration = usePlanCompletionCelebration({
+    enabled: Boolean(hasActiveFilter && totalIndicadores > 0),
+    scopeKey: hasActiveFilter ? `tablero:${selectedDependencia || 'all'}:${selectedAnio || 'all'}` : '',
+    progressNumeric: avanceGeneral,
+    totalActivities: totalIndicadores
+  });
+
   const ipTone = getActionPlanProgressTone(monitoreoIP, valoresIP.length > 0);
   const iipTone = getActionPlanProgressTone(monitoreoIIP, valoresIIP.length > 0);
 
@@ -1426,8 +1582,8 @@ function PlanesAccionTab({
             borderRadius: 3,
             display: 'grid',
             placeItems: 'center',
-            background: 'linear-gradient(135deg, #1e3a8a, #2563eb)',
-            boxShadow: '0 10px 22px rgba(37, 99, 235, 0.22)'
+            background: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)',
+            boxShadow: '0 10px 22px rgba(30, 58, 138, 0.24)'
           }}
         >
           <AssignmentTurnedInIcon sx={{ color: 'white', fontSize: 28 }} />
@@ -1519,117 +1675,416 @@ function PlanesAccionTab({
 
   return (
     <Stack spacing={2}>
-      <Paper elevation={0} sx={{ borderRadius: 4, overflow: 'hidden', border: '1px solid #dbeafe', boxShadow: '0 18px 40px rgba(15,23,42,.08)' }}>
-        <Box sx={{ position: 'relative', p: { xs: 2, md: 2.2 }, background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #2563eb 100%)', color: 'white' }}>
-          <Box sx={{ position: 'absolute', right: 18, top: 14, px: 1.4, py: 0.7, borderRadius: 2, bgcolor: 'rgba(255,255,255,.15)' }}>
-            <Typography sx={{ fontSize: 9, color: 'rgba(255,255,255,.72)', textTransform: 'uppercase', letterSpacing: 1 }}>Conexión BD</Typography>
-            <Typography sx={{ fontSize: 11.5, fontWeight: 800 }}>Monitoreo Estadístico</Typography>
-          </Box>
-          <Typography sx={{ display: 'inline-flex', px: 1.3, py: 0.45, borderRadius: 999, bgcolor: 'rgba(255,255,255,.14)', fontSize: 9.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 1.3, mb: 0.9 }}>
-            Dashboard Interactivo
-          </Typography>
-          <Typography sx={{ fontSize: { xs: 25, md: 29 }, fontWeight: 900, lineHeight: 1.05 }}>
-            Plan de Acción {textoAnio}
-          </Typography>
-          <Stack direction="row" spacing={0.8} alignItems="center" sx={{ mt: 0.9 }}>
-            <AssignmentTurnedInIcon sx={{ color: '#fbbf24', fontSize: 20 }} />
-            <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#fde68a' }}>
-              {textoResponsable}
+      <Paper elevation={0} sx={{ borderRadius: 4, overflow: 'hidden', border: '1px solid #bfdbfe', boxShadow: '0 18px 40px rgba(30, 58, 138, 0.08)' }}>
+        <Box sx={{ position: 'relative', overflow: 'hidden', p: { xs: 2.2, md: 2.6 }, background: 'linear-gradient(90deg, #1d4ed8 0%, #1e3a8a 52%, #0284c7 100%)', color: 'white' }}>
+          <Box
+            sx={{
+              position: 'absolute',
+              right: -48,
+              top: -64,
+              width: 220,
+              height: 220,
+              borderRadius: '50%',
+              background: 'radial-gradient(circle, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 72%)',
+              pointerEvents: 'none'
+            }}
+          />
+          <Box sx={{ position: 'relative', zIndex: 1 }}>
+            <Typography sx={{ fontSize: { xs: 25, md: 29 }, fontWeight: 900, lineHeight: 1.08 }}>
+              Plan de Acción {textoAnio}
             </Typography>
-          </Stack>
+            <Stack direction="row" spacing={0.8} alignItems="center" sx={{ mt: 0.9 }}>
+              <AssignmentTurnedInIcon sx={{ color: '#fbbf24', fontSize: 20 }} />
+              <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#fde68a' }}>
+                {textoResponsable}
+              </Typography>
+            </Stack>
+          </Box>
         </Box>
 
-        <Box sx={{ p: { xs: 1.5, md: 2.2 }, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, alignItems: 'stretch', bgcolor: '#f8fafc' }}>
-          <Paper elevation={0} sx={{ p: 1.6, minHeight: 168, borderRadius: 3, border: '1px solid #dbe3ef', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: 2, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg, #1e3a8a, #3b82f6)' }}>
-                <InsightsIcon sx={{ color: 'white', fontSize: 21 }} />
+        <Box sx={{ p: { xs: 1.5, md: 2.2 }, display: 'grid', gap: 1.6, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, alignItems: 'stretch', bgcolor: '#f8fafc' }}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: 1.8,
+              minHeight: 184,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              ...buildInteractiveKpiCardSx({
+                borderColor: '#bfdbfe',
+                hoverBorderColor: '#1e40af',
+                background: 'linear-gradient(180deg, #ffffff 0%, #f3f8ff 100%)',
+                baseShadow: '0 8px 22px rgba(30, 58, 138, 0.06)',
+                hoverShadow: '0 20px 42px rgba(30, 58, 138, 0.22)',
+                ambientGlow: 'radial-gradient(circle, rgba(29, 78, 216, 0.16) 0%, rgba(30, 58, 138, 0.04) 58%, transparent 76%)',
+                iconHoverShadow: '0 14px 28px rgba(30, 58, 138, 0.34)'
+              })
+            }}
+          >
+            <Box
+              className="kpi-top-bar"
+              sx={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3.5,
+                background: 'linear-gradient(90deg, #1d4ed8 0%, #1e3a8a 52%, #0284c7 100%)',
+                opacity: 0.72
+              }}
+            />
+            <Stack direction="row" spacing={1.2} alignItems="center" sx={{ position: 'relative', zIndex: 1, mb: 0.8 }}>
+              <Box
+                className="kpi-icon"
+                sx={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 2.5,
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'linear-gradient(135deg, #1d4ed8, #1e3a8a)',
+                  boxShadow: '0 10px 22px rgba(30, 58, 138, 0.28)'
+                }}
+              >
+                <InsightsIcon sx={{ color: 'white', fontSize: 22 }} />
               </Box>
-              <Typography sx={{ fontSize: 10, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.7 }}>
+              <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.7 }}>
                 Total Indicadores
               </Typography>
             </Stack>
-            <Stack spacing={0.9}>
-              <Typography sx={{ fontSize: 32, lineHeight: 1, fontWeight: 900, color: '#1e3a8a' }}>{formatNumber(totalIndicadores)}</Typography>
-              <Stack spacing={0.5}>
+            <Stack spacing={0.9} sx={{ position: 'relative', zIndex: 1 }}>
+              <Typography className="kpi-value" sx={{ fontSize: 34, lineHeight: 1, fontWeight: 900, color: '#1e3a8a', fontVariantNumeric: 'tabular-nums' }}>
+                {formatNumber(totalIndicadores)}
+              </Typography>
+              <Stack spacing={0.55}>
                 {[
-                  ['Cumplidos', pctCumplidos, cumplidos, '#10b981'],
-                  ['Finalizada c/ nov.', pctFinalizadas, finalizadasConNovedad, '#ea580c'],
-                  ['En Proceso', pctEnProceso, enProceso, '#f59e0b'],
-                  ['Pendientes', pctPendientes, pendientes, '#ef4444']
-                ].map(([label, pct, total, color]) => (
+                  ['Cumplidos', pctCumplidos, cumplidos, '#10b981', 'linear-gradient(90deg, #10b981, #34d399)'],
+                  ['Finalizada c/ nov.', pctFinalizadas, finalizadasConNovedad, '#ea580c', 'linear-gradient(90deg, #ea580c, #fb923c)'],
+                  ['En Proceso', pctEnProceso, enProceso, '#f59e0b', 'linear-gradient(90deg, #d97706, #fbbf24)'],
+                  ['Pendientes', pctPendientes, pendientes, '#ef4444', 'linear-gradient(90deg, #dc2626, #f87171)']
+                ].map(([label, pct, total, color, barBg]) => (
                   <Stack key={label} direction="row" spacing={1} alignItems="center">
-                    <Typography sx={{ width: 82, fontSize: 9.5, color: '#64748b', fontWeight: 800, whiteSpace: 'nowrap' }}>{label}</Typography>
-                    <Box sx={{ flex: 1, height: 6, borderRadius: 99, bgcolor: 'rgba(148,163,184,.18)', overflow: 'hidden' }}>
-                      <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: color, borderRadius: 99 }} />
+                    <Typography sx={{ width: 84, fontSize: 9.5, color: '#64748b', fontWeight: 800, whiteSpace: 'nowrap' }}>{label}</Typography>
+                    <Box sx={{ flex: 1, height: 7, borderRadius: 99, bgcolor: 'rgba(148,163,184,.18)', overflow: 'hidden' }}>
+                      <Box sx={{ width: `${pct}%`, height: '100%', background: barBg, borderRadius: 99, transition: 'width 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }} />
                     </Box>
-                    <Typography sx={{ minWidth: 26, textAlign: 'right', color, fontWeight: 900, fontSize: 10.5 }}>{total}</Typography>
+                    <Typography sx={{ minWidth: 26, textAlign: 'right', color, fontWeight: 900, fontSize: 10.5, fontVariantNumeric: 'tabular-nums' }}>{total}</Typography>
                   </Stack>
                 ))}
               </Stack>
             </Stack>
           </Paper>
 
-          <Paper elevation={0} sx={{ p: 1.6, minHeight: 168, borderRadius: 3, border: '1px solid #ddd6fe', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Box sx={{ width: 36, height: 36, borderRadius: 2, display: 'grid', placeItems: 'center', bgcolor: '#7c3aed' }}>
-                <AssignmentTurnedInIcon sx={{ color: 'white', fontSize: 21 }} />
+          <Paper
+            elevation={0}
+            sx={{
+              p: 1.8,
+              minHeight: 184,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              ...buildInteractiveKpiCardSx({
+                borderColor: '#ddd6fe',
+                hoverBorderColor: '#7c3aed',
+                background: 'linear-gradient(180deg, #ffffff 0%, #f8f6ff 100%)',
+                baseShadow: '0 8px 22px rgba(109, 40, 217, 0.06)',
+                hoverShadow: '0 20px 42px rgba(124, 58, 237, 0.22)',
+                ambientGlow: 'radial-gradient(circle, rgba(124, 58, 237, 0.16) 0%, rgba(124, 58, 237, 0.03) 58%, transparent 76%)',
+                iconHoverShadow: '0 14px 28px rgba(124, 58, 237, 0.38)'
+              })
+            }}
+          >
+            <Box
+              className="kpi-top-bar"
+              sx={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 3.5,
+                background: 'linear-gradient(90deg, #4f46e5 0%, #7c3aed 100%)',
+                opacity: 0.72
+              }}
+            />
+            <Stack direction="row" spacing={1.2} alignItems="center" sx={{ position: 'relative', zIndex: 1 }}>
+              <Box
+                className="kpi-icon"
+                sx={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 2.5,
+                  display: 'grid',
+                  placeItems: 'center',
+                  background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                  boxShadow: '0 10px 22px rgba(124, 58, 237, 0.28)'
+                }}
+              >
+                <AssignmentTurnedInIcon sx={{ color: 'white', fontSize: 22 }} />
               </Box>
-              <Typography sx={{ fontSize: 10, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.7 }}>
+              <Typography sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.7 }}>
                 Planes de Acción
               </Typography>
             </Stack>
-            <Box>
-              <Typography sx={{ fontSize: 34, lineHeight: 1, fontWeight: 900, color: '#7c3aed' }}>{formatNumber(totalPlanesAccion)}</Typography>
-              <Typography sx={{ mt: 0.6, fontSize: 10.5, color: '#64748b' }}>Dependencias / Responsables</Typography>
+
+            <Box sx={{ position: 'relative', zIndex: 1 }}>
+              <Typography className="kpi-value" sx={{ fontSize: 36, lineHeight: 1, fontWeight: 900, color: '#6d28d9', fontVariantNumeric: 'tabular-nums' }}>
+                {formatNumber(totalPlanesAccion)}
+              </Typography>
+              <Typography sx={{ mt: 0.65, fontSize: 11, fontWeight: 600, color: '#64748b' }}>
+                Dependencias / Responsables
+              </Typography>
             </Box>
+
+            <Stack spacing={0.9} sx={{ position: 'relative', zIndex: 1 }}>
+              <Chip
+                size="small"
+                icon={
+                  <Box
+                    sx={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      bgcolor: '#6366f1',
+                      boxShadow: '0 0 8px #6366f1',
+                      ml: '6px !important'
+                    }}
+                  />
+                }
+                label={totalPlanesAccion === 1 ? 'Plan focalizado' : 'Planes consolidados'}
+                sx={{
+                  alignSelf: 'flex-start',
+                  height: 24,
+                  fontSize: 10.5,
+                  fontWeight: 800,
+                  bgcolor: '#eef2ff',
+                  color: '#4338ca',
+                  border: '1px solid #c7d2fe'
+                }}
+              />
+              <Box sx={{ height: 6, borderRadius: 99, bgcolor: '#ede9fe', overflow: 'hidden' }}>
+                <Box
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    borderRadius: 99,
+                    background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
+                    ...kpiProgressShimmerSx
+                  }}
+                />
+              </Box>
+            </Stack>
           </Paper>
 
           {[
             ['Monitoreo IP', monitoreoIP, ipTone, 'Primer Período'],
             ['Monitoreo IIP', monitoreoIIP, iipTone, 'Segundo Período']
           ].map(([label, value, tone, subtitle]) => (
-            <Paper key={label} elevation={0} sx={{ p: 1.6, minHeight: 168, borderRadius: 3, border: `1px solid ${tone.color}40`, borderTop: `4px solid ${tone.color}`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start" sx={{ mb: 0.8 }}>
+            <Paper
+              key={label}
+              elevation={0}
+              sx={{
+                p: 1.8,
+                minHeight: 184,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                ...buildInteractiveKpiCardSx({
+                  borderColor: `${tone.color}42`,
+                  hoverBorderColor: tone.color,
+                  background: 'linear-gradient(180deg, #ffffff 0%, #f9fbfe 100%)',
+                  baseShadow: '0 8px 22px rgba(15, 23, 42, 0.06)',
+                  hoverShadow: `0 20px 42px ${tone.color}38`,
+                  ambientGlow: `radial-gradient(circle, ${tone.color}24 0%, ${tone.color}04 58%, transparent 76%)`,
+                  iconHoverShadow: `0 14px 28px ${tone.color}48`
+                }),
+                '&:hover .kpi-bar-fill': {
+                  boxShadow: `0 0 12px ${tone.color}66`
+                }
+              }}
+            >
+              <Box
+                className="kpi-top-bar"
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 4,
+                  background: `linear-gradient(90deg, ${tone.color}, ${tone.color}cc)`,
+                  opacity: 0.9
+                }}
+              />
+              <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="flex-start" sx={{ position: 'relative', zIndex: 1, mb: 0.7 }}>
                 <Box
+                  className="kpi-icon"
                   sx={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 2,
+                    width: 42,
+                    height: 42,
+                    borderRadius: 2.5,
                     display: 'grid',
                     placeItems: 'center',
-                    background: `linear-gradient(135deg, ${tone.color}, ${tone.color}bb)`
+                    background: `linear-gradient(135deg, ${tone.color}, ${tone.color}bb)`,
+                    boxShadow: `0 10px 22px ${tone.color}36`
                   }}
                 >
-                  <CheckCircleIcon sx={{ color: 'white', fontSize: 21 }} />
+                  <CheckCircleIcon sx={{ color: 'white', fontSize: 22 }} />
                 </Box>
-                <Chip label={tone.status} size="small" sx={{ bgcolor: tone.bg, color: tone.color, fontSize: 9, fontWeight: 900, height: 25 }} />
+                <Chip
+                  size="small"
+                  icon={
+                    <Box
+                      sx={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        bgcolor: tone.color,
+                        ml: '6px !important'
+                      }}
+                    />
+                  }
+                  label={tone.status}
+                  sx={{
+                    bgcolor: tone.bg,
+                    color: tone.color,
+                    border: `1px solid ${tone.color}33`,
+                    fontSize: 9.5,
+                    fontWeight: 900,
+                    height: 24
+                  }}
+                />
               </Stack>
-              <Typography sx={{ fontSize: 10, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.7 }}>
-                {label}
-              </Typography>
-              <Typography sx={{ fontSize: 31, lineHeight: 1, fontWeight: 900, color: tone.color, mt: 0.35 }}>{formatPercent(value)}</Typography>
-              <Typography sx={{ mt: 0.35, fontSize: 10.5, color: '#94a3b8' }}>{subtitle}</Typography>
-              <Box sx={{ mt: 0.7, height: 6, borderRadius: 99, bgcolor: '#f1f5f9', overflow: 'hidden' }}>
-                <Box sx={{ width: `${Math.min(Math.max(value, 0), 100)}%`, height: '100%', bgcolor: tone.color, borderRadius: 99 }} />
+
+              <Box sx={{ position: 'relative', zIndex: 1 }}>
+                <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 0.7 }}>
+                  {label}
+                </Typography>
+                <Typography className="kpi-value" sx={{ fontSize: 32, lineHeight: 1.05, fontWeight: 900, color: tone.color, mt: 0.4, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatPercent(value)}
+                </Typography>
+              </Box>
+
+              <Box sx={{ position: 'relative', zIndex: 1 }}>
+                <Typography sx={{ fontSize: 11, fontWeight: 600, color: '#64748b', mb: 0.75 }}>{subtitle}</Typography>
+                <Box sx={{ height: 8, borderRadius: 99, bgcolor: '#e9eff7', overflow: 'hidden' }}>
+                  <Box
+                    className="kpi-bar-fill"
+                    sx={{
+                      width: `${Math.min(Math.max(value, 0), 100)}%`,
+                      height: '100%',
+                      borderRadius: 99,
+                      background: `linear-gradient(90deg, ${tone.color}dd 0%, ${tone.color} 100%)`,
+                      ...kpiProgressShimmerSx
+                    }}
+                  />
+                </Box>
               </Box>
             </Paper>
           ))}
 
-          <Paper elevation={0} sx={{ p: 1.6, minHeight: 168, borderRadius: 3, color: 'white', background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 60%, #3b82f6 100%)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.8 }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: 2, display: 'grid', placeItems: 'center', bgcolor: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.25)' }}>
-                <TrendingUpIcon sx={{ color: 'white', fontSize: 21 }} />
-              </Box>
-              <Typography sx={{ fontSize: 10, fontWeight: 800, color: 'rgba(255,255,255,.78)', textTransform: 'uppercase', letterSpacing: 0.7 }}>
-                Avance General
-              </Typography>
+          <Paper
+            elevation={0}
+            sx={{
+              p: 1.8,
+              minHeight: 184,
+              color: 'white',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              ...buildInteractiveKpiCardSx({
+                borderColor: 'rgba(191, 219, 254, 0.45)',
+                hoverBorderColor: '#60a5fa',
+                background: 'linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 52%, #0284c7 100%)',
+                baseShadow: '0 14px 30px rgba(30, 58, 138, 0.24)',
+                hoverShadow: '0 24px 48px rgba(30, 58, 138, 0.34), 0 0 28px rgba(37, 99, 235, 0.24)',
+                ambientGlow: 'radial-gradient(circle, rgba(96, 165, 250, 0.24) 0%, rgba(96, 165, 250, 0.04) 55%, transparent 74%)',
+                iconHoverShadow: '0 10px 24px rgba(96, 165, 250, 0.32)',
+                isDark: true
+              })
+            }}
+          >
+            <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="center" sx={{ position: 'relative', zIndex: 1 }}>
+              <Stack direction="row" spacing={1.1} alignItems="center">
+                <Box
+                  className="kpi-icon"
+                  sx={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 2.5,
+                    display: 'grid',
+                    placeItems: 'center',
+                    bgcolor: 'rgba(255,255,255,0.14)',
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    backdropFilter: 'blur(8px)',
+                    boxShadow: '0 8px 18px rgba(0,0,0,0.18)'
+                  }}
+                >
+                  <TrendingUpIcon sx={{ color: 'white', fontSize: 22 }} />
+                </Box>
+                <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(255,255,255,0.85)', textTransform: 'uppercase', letterSpacing: 0.7 }}>
+                  Avance General
+                </Typography>
+              </Stack>
+              <Chip
+                size="small"
+                icon={
+                  <Box
+                    sx={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      bgcolor: '#38bdf8',
+                      boxShadow: '0 0 8px #38bdf8',
+                      ml: '6px !important'
+                    }}
+                  />
+                }
+                label="PROMEDIO"
+                sx={{
+                  height: 22,
+                  fontSize: 9,
+                  fontWeight: 900,
+                  letterSpacing: 0.5,
+                  bgcolor: 'rgba(255,255,255,0.14)',
+                  color: '#e0f2fe',
+                  border: '1px solid rgba(186,230,253,0.3)'
+                }}
+              />
             </Stack>
-            <Typography sx={{ fontSize: 33, lineHeight: 1, fontWeight: 900 }}>{formatPercent(avanceGeneral)}</Typography>
-            <Box sx={{ mt: 0.8, height: 7, borderRadius: 99, bgcolor: 'rgba(255,255,255,.18)', overflow: 'hidden' }}>
-              <Box sx={{ width: `${Math.min(avanceGeneral, 100)}%`, height: '100%', bgcolor: 'rgba(255,255,255,.92)', borderRadius: 99 }} />
+
+            <Typography
+              className="kpi-value"
+              sx={{
+                position: 'relative',
+                zIndex: 1,
+                fontSize: 34,
+                lineHeight: 1,
+                fontWeight: 900,
+                fontVariantNumeric: 'tabular-nums',
+                textShadow: '0 4px 16px rgba(0,0,0,0.22)'
+              }}
+            >
+              {formatPercent(avanceGeneral)}
+            </Typography>
+
+            <Box sx={{ position: 'relative', zIndex: 1 }}>
+              <Box sx={{ height: 8, borderRadius: 99, bgcolor: 'rgba(255,255,255,0.18)', overflow: 'hidden' }}>
+                <Box
+                  className="kpi-bar-fill"
+                  sx={{
+                    width: `${Math.min(avanceGeneral, 100)}%`,
+                    height: '100%',
+                    borderRadius: 99,
+                    background: 'linear-gradient(90deg, #bae6fd 0%, #ffffff 55%, #7dd3fc 100%)',
+                    boxShadow: '0 0 14px rgba(125, 211, 252, 0.55)',
+                    ...kpiProgressShimmerSx
+                  }}
+                />
+              </Box>
+              <Typography sx={{ mt: 0.75, fontSize: 11, fontWeight: 600, color: 'rgba(224,242,254,0.82)' }}>
+                Promedio Total
+              </Typography>
             </Box>
-            <Typography sx={{ mt: 0.6, fontSize: 10.5, color: 'rgba(255,255,255,.72)' }}>Promedio Total</Typography>
           </Paper>
         </Box>
 
@@ -1637,25 +2092,20 @@ function PlanesAccionTab({
           <Stack direction={{ xs: 'column', lg: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ xs: 'stretch', lg: 'center' }}>
             <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap" useFlexGap>
               <Box sx={{ width: 5, height: 24, borderRadius: 99, background: 'linear-gradient(180deg, #fbbf24, #f59e0b)' }} />
-              <Box>
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                  <Typography sx={{ fontSize: 15.5, fontWeight: 900, color: '#0f172a' }}>
-                    Actividades del Plan de Acción
-                  </Typography>
-                  <Chip
-                    size="small"
-                    label={
-                      filteredAccordionRows.length !== totalIndicadores
-                        ? `${formatNumber(filteredAccordionRows.length)} de ${formatNumber(totalIndicadores)}`
-                        : `${formatNumber(totalIndicadores)} actividades`
-                    }
-                    sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}
-                  />
-                </Stack>
-                <Typography sx={{ fontSize: 11.5, color: '#64748b' }}>
-                  Haz clic sobre cualquier actividad para desplegar su ficha técnica, indicadores, metas y observaciones de seguimiento.
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Typography sx={{ fontSize: 15.5, fontWeight: 900, color: '#0f172a' }}>
+                  Actividades del Plan de Acción
                 </Typography>
-              </Box>
+                <Chip
+                  size="small"
+                  label={
+                    filteredAccordionRows.length !== totalIndicadores
+                      ? `${formatNumber(filteredAccordionRows.length)} de ${formatNumber(totalIndicadores)}`
+                      : `${formatNumber(totalIndicadores)} actividades`
+                  }
+                  sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe' }}
+                />
+              </Stack>
             </Stack>
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
@@ -1684,10 +2134,10 @@ function PlanesAccionTab({
                   fontWeight: 800,
                   borderRadius: 2,
                   whiteSpace: 'nowrap',
-                  borderColor: '#cbd5e1',
-                  color: '#1e3a8a',
+                  borderColor: '#93c5fd',
+                  color: '#1e40af',
                   bgcolor: '#f8fafc',
-                  '&:hover': { bgcolor: '#eff6ff', borderColor: '#93c5fd' }
+                  '&:hover': { bgcolor: '#eff6ff', borderColor: '#1e40af' }
                 }}
               >
                 {allVisibleExpanded ? 'Contraer todo' : 'Expandir todo'}
@@ -1697,7 +2147,7 @@ function PlanesAccionTab({
 
           <Stack direction="row" spacing={0.8} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1.4 }}>
             {[
-              { key: 'all', label: `Todas (${totalIndicadores})`, activeBg: '#1e3a8a', activeColor: '#ffffff' },
+              { key: 'all', label: `Todas (${totalIndicadores})`, activeBg: '#1e40af', activeColor: '#ffffff' },
               { key: 'Completado', label: `Cumplidos (${cumplidos})`, activeBg: '#059669', activeColor: '#ffffff' },
               { key: 'Finalizado con novedad', label: `Finalizada con novedad (${finalizadasConNovedad})`, activeBg: '#d97706', activeColor: '#ffffff' },
               { key: 'En ejecución', label: `En Proceso (${enProceso})`, activeBg: '#d97706', activeColor: '#ffffff' },
@@ -1735,19 +2185,20 @@ function PlanesAccionTab({
               gridTemplateColumns: '112px minmax(0, 1fr) 96px 96px 110px 176px 34px',
               gap: 1.5,
               px: 1.75,
-              py: 1,
-              mb: 1,
-              borderRadius: 2,
-              bgcolor: '#eef2f7',
-              border: '1px solid #dbe3ef'
+              py: 1.25,
+              mb: 1.1,
+              borderRadius: 2.5,
+              background: 'linear-gradient(90deg, #1d4ed8 0%, #1e3a8a 52%, #0284c7 100%)',
+              border: '1px solid #1e40af',
+              boxShadow: '0 6px 16px rgba(30, 58, 138, 0.20)'
             }}
           >
-            <Typography sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Código</Typography>
-            <Typography sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Actividad</Typography>
-            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Seg. 1 (IP)</Typography>
-            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Seg. 2 (IIP)</Typography>
-            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Avance Total</Typography>
-            <Typography align="center" sx={{ fontSize: 10.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5 }}>Estado</Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Código</Typography>
+            <Typography sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Actividad</Typography>
+            <Typography align="center" sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Seg. 1 (IP)</Typography>
+            <Typography align="center" sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Seg. 2 (IIP)</Typography>
+            <Typography align="center" sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Avance Total</Typography>
+            <Typography align="center" sx={{ fontSize: 11, fontWeight: 800, color: '#ffffff', textTransform: 'uppercase', letterSpacing: 0.6 }}>Estado</Typography>
             <Box />
           </Box>
 
@@ -1808,7 +2259,7 @@ function PlanesAccionTab({
                     sx={{
                       borderRadius: 2.5,
                       border: isExpanded ? '1px solid #93c5fd' : '1px solid #e2e8f0',
-                      borderLeft: `4px solid ${isFinalizadaConNovedad ? '#f59e0b' : totalTone.color}`,
+                      borderLeft: `4px solid ${totalTone.color}`,
                       bgcolor: '#ffffff',
                       boxShadow: isExpanded ? '0 8px 24px rgba(37,99,235,0.08)' : '0 1px 4px rgba(15,23,42,0.03)',
                       overflow: 'hidden',
@@ -2181,19 +2632,17 @@ function PlanesAccionTab({
             </Stack>
           )}
         </Box>
-
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ xs: 'flex-start', md: 'center' }} sx={{ px: 2.2, py: 1.2, bgcolor: '#0f172a' }}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#10b981', boxShadow: '0 0 10px #10b981' }} />
-            <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,.85)' }}>
-              UNICESMAG — Tablero de Control del Plan Estratégico de Desarrollo
-            </Typography>
-          </Stack>
-          <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,.6)' }}>
-            Base de datos viva • {rowsSorted.length} registros cargados
-          </Typography>
-        </Stack>
       </Paper>
+
+      <ActionPlanCompletionCelebration
+        open={completionCelebration.open}
+        onClose={completionCelebration.close}
+        planTitle={`Plan de Acción ${textoAnio}`}
+        dependencyName={textoResponsable}
+        year={selectedAnio || ''}
+        completedActivities={cumplidos}
+        totalActivities={totalIndicadores}
+      />
     </Stack>
   );
 }
@@ -2293,13 +2742,13 @@ function DependenciesTab({ dependencies = [], search = '', onSearchChange }) {
           <Table stickyHeader size="small">
             <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Código</TableCell>
-                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Dependencia</TableCell>
-                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Responsable</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Planes</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Actividades</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white', minWidth: 160 }}>Avance Promedio</TableCell>
-                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e3a8a', color: 'white' }}>Estado</TableCell>
+                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Código</TableCell>
+                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Dependencia</TableCell>
+                <TableCell sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Responsable</TableCell>
+                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Planes</TableCell>
+                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Actividades</TableCell>
+                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white', minWidth: 160 }}>Avance Promedio</TableCell>
+                <TableCell align="center" sx={{ fontWeight: 900, bgcolor: '#1e40af', color: 'white' }}>Estado</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>

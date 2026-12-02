@@ -274,6 +274,13 @@ test('renders compact activity accordion sorted by code, expands technical sheet
     fireEvent.click(screen.getByRole('button', { name: 'Vigencia 2026' }));
   });
 
+  // Removed subtitles and bottom live-database footer are absent
+  expect(screen.queryByText(/Haz clic sobre cualquier actividad/i)).toBeNull();
+  expect(screen.queryByText('Dashboard Interactivo')).toBeNull();
+  expect(screen.queryByText('Conexión BD')).toBeNull();
+  expect(screen.queryByText(/UNICESMAG — Tablero de Control del Plan Estratégico de Desarrollo/i)).toBeNull();
+  expect(screen.queryByText(/Base de datos viva/i)).toBeNull();
+
   // Compact rows show Activity Name and Code in official code order (001 before 004 before 007)
   const act1 = screen.getByText('Actividad 2026-R14-001');
   const act4 = screen.getByText('Actividad 2026-R14-004');

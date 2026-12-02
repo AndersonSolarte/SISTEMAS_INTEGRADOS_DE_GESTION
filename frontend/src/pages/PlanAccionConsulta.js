@@ -48,6 +48,7 @@ import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, ca
 import { getActionPlanProgressTone } from '../utils/actionPlanTrafficLight';
 import planAccionWorkflowService, { ESTADOS_WORKFLOW } from '../services/planAccionWorkflowService';
 import { availableMyActionPlans, selectMyActionPlan } from '../utils/myActionPlanSelection';
+import ActionPlanCompletionCelebration, { usePlanCompletionCelebration } from '../components/ActionPlanCompletionCelebration';
 
 const STATUS_CONFIG = {
   convocation: { label: 'Convocatoria', color: 'default', bg: '#f1f5f9', fg: '#475569' },
@@ -836,7 +837,7 @@ export default function PlanAccionConsulta({
 
   // Cálculos de métricas del plan seleccionado (Sumatoria institucional con tope estadístico del 100%)
   const planMetrics = useMemo(() => {
-    if (!selectedPlan) return { totalActivities: 0, avgProgress: '0,00', totalEvidences: 0, completedActivities: 0, inProgressActivities: 0, totalCoActivities: 0 };
+    if (!selectedPlan) return { totalActivities: 0, avgNumeric: 0, avgProgress: '0,00', totalEvidences: 0, completedActivities: 0, inProgressActivities: 0, totalCoActivities: 0 };
     const items = selectedPlan.items || [];
     const totalActivities = items.length;
     let sumProgress = 0;
@@ -864,8 +865,15 @@ export default function PlanAccionConsulta({
     const avgProgress = avgNumeric.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const inProgressActivities = Math.max(0, totalActivities - completedActivities);
     const totalCoActivities = coResponsibleItems.length;
-    return { totalActivities, avgProgress, totalEvidences, completedActivities, inProgressActivities, totalCoActivities };
+    return { totalActivities, avgNumeric, avgProgress, totalEvidences, completedActivities, inProgressActivities, totalCoActivities };
   }, [selectedPlan, coResponsibleItems]);
+
+  const completionCelebration = usePlanCompletionCelebration({
+    enabled: Boolean(!readOnly && selectedPlan?.id && !loading),
+    scopeKey: selectedPlan?.id ? `leader:${selectedPlan.id}` : '',
+    progressNumeric: planMetrics.avgNumeric,
+    totalActivities: planMetrics.totalActivities
+  });
 
   const pmItemsCount = useMemo(() => {
     return (selectedPlan?.items || []).filter((it) => it.custom_values?.source_module === 'plan_mejoramiento').length;
@@ -4518,6 +4526,16 @@ export default function PlanAccionConsulta({
           </Fab>
         </Tooltip>
       )}
+
+      <ActionPlanCompletionCelebration
+        open={completionCelebration.open}
+        onClose={completionCelebration.close}
+        planTitle={selectedPlan?.title || selectedPlan?.name || ''}
+        dependencyName={selectedPlan?.organizationalUnit?.name || ''}
+        year={selectedPlan?.term?.year || selectedPlan?.year || ''}
+        completedActivities={planMetrics.completedActivities}
+        totalActivities={planMetrics.totalActivities}
+      />
     </Stack>
   );
 }

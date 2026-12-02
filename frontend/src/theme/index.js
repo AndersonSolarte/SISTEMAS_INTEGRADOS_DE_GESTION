@@ -1,4 +1,5 @@
 import { createTheme, alpha } from '@mui/material/styles';
+import DraggableDialogPaper from '../components/DraggableDialogPaper';
 
 /* ─────────────────────────────────────────────────────────────
    DESIGN TOKENS
@@ -426,11 +427,46 @@ const theme = createTheme({
 
     /* Dialog */
     MuiDialog: {
+      defaultProps: {
+        PaperComponent: DraggableDialogPaper,
+      },
       styleOverrides: {
         paper: {
           borderRadius: 18,
           boxShadow: shadows[6],
           border: `1px solid ${tokens.slate[200]}`,
+          '&[data-dialog-dragging="true"]': {
+            boxShadow: '0 32px 64px -12px rgba(15, 23, 42, 0.34)',
+          },
+        },
+        paperFullScreen: {
+          borderRadius: 0,
+          '& .MuiDialogTitle-root': {
+            cursor: 'default',
+            userSelect: 'auto',
+            '&:active': {
+              cursor: 'default',
+            },
+          },
+        },
+      },
+    },
+    MuiDialogTitle: {
+      styleOverrides: {
+        root: {
+          cursor: 'grab',
+          userSelect: 'none',
+          touchAction: 'none',
+          '&:active': {
+            cursor: 'grabbing',
+          },
+          '& button, & a, & [role="button"], & [role="tab"], & .MuiButtonBase-root, & [data-no-drag="true"]': {
+            cursor: 'pointer',
+          },
+          '& input, & textarea, & [contenteditable="true"]': {
+            cursor: 'text',
+            userSelect: 'text',
+          },
         },
       },
     },
