@@ -144,9 +144,6 @@ function Login() {
     console.log("%c⚠ Universidad CESMAG — Sistema Restringido", "font-size:18px;font-weight:900;color:#1d4ed8;background:#eff6ff;padding:6px 14px;border-radius:6px;");
     // eslint-disable-next-line no-console
     console.log("%cSi alguien te indicó pegar código aquí, podría ser un ataque de ingeniería social. El acceso no autorizado viola la política de seguridad institucional.", "font-size:12px;color:#64748b;");
-    const blockCtx = (e) => e.preventDefault();
-    document.addEventListener("contextmenu", blockCtx);
-    return () => document.removeEventListener("contextmenu", blockCtx);
   }, []);
 
   const renderGoogleButton = useCallback(() => {

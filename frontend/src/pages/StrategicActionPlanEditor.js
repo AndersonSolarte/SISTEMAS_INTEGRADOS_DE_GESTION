@@ -7091,18 +7091,18 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                   )}
                   <TableContainer sx={{ maxHeight: 500, border: '1px solid #e2e8f0', borderRadius: 2, overflowX: 'auto' }}>
                     <Table stickyHeader size="small" sx={{ minWidth: 1020 }}>
-                      <TableHead>
+                      <TableHead sx={{ '& .MuiTableCell-head': { borderRight: '1px solid rgba(255,255,255,0.35)' }, '& .MuiTableCell-head:last-child': { borderRight: 0 } }}>
                         <TableRow>
-                          <TableCell align="center" sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 95, py: 1.2, px: 1, fontSize: 11.5 }}>
+                          <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 95, py: 1.2, px: 1, fontSize: 11.5 }}>
                             Código
                           </TableCell>
-                          <TableCell sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', minWidth: 200, maxWidth: { xs: 230, sm: 280, md: 320 }, py: 1.2, px: 1.5, fontSize: 11.5 }}>
+                          <TableCell sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', minWidth: 200, maxWidth: { xs: 230, sm: 280, md: 320 }, py: 1.2, px: 1.5, fontSize: 11.5 }}>
                             Actividad
                           </TableCell>
-                          <TableCell sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 170, py: 1.2, px: 1.5, fontSize: 11.5 }}>
+                          <TableCell sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 170, py: 1.2, px: 1.5, fontSize: 11.5 }}>
                             Indicador y Meta
                           </TableCell>
-                          <TableCell align="center" sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 115, py: 1.2, px: 1, fontSize: 11.5 }}>
+                          <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 115, py: 1.2, px: 1, fontSize: 11.5 }}>
                             Plazo
                           </TableCell>
                           {periods.map((p, pIdx) => {
@@ -7115,21 +7115,21 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                 key={p.id}
                                 align="center"
                                 sx={{
-                                  bgcolor: '#f1f5f9',
-                                  color: '#1e293b',
+                                  bgcolor: '#2f5597',
+                                  color: '#ffffff',
                                   width: 125,
                                   minWidth: 115,
                                   py: 0.8,
                                   px: 0.5,
-                                  borderRight: '1px solid #cbd5e1'
+                                  borderRight: '1px solid rgba(255,255,255,0.35)'
                                 }}
                               >
                                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                                  <Typography sx={{ fontWeight: 800, fontSize: 11, lineHeight: 1.2, color: '#1e293b' }}>
+                                  <Typography sx={{ fontWeight: 800, fontSize: 11, lineHeight: 1.2, color: '#ffffff' }}>
                                     {title}
                                   </Typography>
                                   {subtitle && (
-                                    <Typography sx={{ fontSize: 9.5, fontWeight: 700, color: '#64748b', lineHeight: 1.15, mt: 0.25, whiteSpace: 'nowrap' }}>
+                                    <Typography sx={{ fontSize: 9.5, fontWeight: 700, color: '#e4ecfa', lineHeight: 1.15, mt: 0.25, whiteSpace: 'nowrap' }}>
                                       {subtitle}
                                     </Typography>
                                   )}
@@ -7137,13 +7137,13 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               </TableCell>
                             );
                           })}
-                          <TableCell align="center" sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 125, minWidth: 115, py: 1.2, px: 1, fontSize: 11.5 }}>
+                          <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 125, minWidth: 115, py: 1.2, px: 1, fontSize: 11.5 }}>
                             Cumplimiento
                           </TableCell>
-                          <TableCell align="center" sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 105, py: 1.2, px: 0.5, fontSize: 11.5 }}>
+                          <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 105, py: 1.2, px: 0.5, fontSize: 11.5 }}>
                             Evidencias
                           </TableCell>
-                          <TableCell align="center" sx={{ bgcolor: '#f1f5f9', fontWeight: 800, color: '#1e293b', width: 100, py: 1.2, px: 1, fontSize: 11.5 }}>
+                          <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 100, py: 1.2, px: 1, fontSize: 11.5 }}>
                             Acción
                           </TableCell>
                         </TableRow>
@@ -8174,7 +8174,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
               InputLabelProps={{ shrink: true }}
               placeholder="Ingrese el concepto oficial, retroalimentación o justificación del avance..."
               value={evalForm.observations}
-              inputProps={{ readOnly: !canManageObservations }}
+              inputProps={{ readOnly: !canManageObservations, spellCheck: true, lang: 'es' }}
               helperText={`El concepto se guardará en ${periods.find((p) => p.id === evalForm.period_id)?.code || 'el corte seleccionado'} para esta actividad.`}
               onChange={(e) => setEvalForm({ ...evalForm, observations: e.target.value })}
               sx={{
