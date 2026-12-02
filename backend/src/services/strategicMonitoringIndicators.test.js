@@ -185,3 +185,117 @@ test('upsertMonitoring sums S1 and S2 progress and syncs custom_values on regula
     ] = originals;
   }
 });
+
+test('upsertMonitoring preserves >100% period indicators_progress on regular items while clamping linked PM items at 100%', async () => {
+  const originals = [
+    sequelize.transaction,
+    StrategicMonitoringResult.findOrCreate,
+    StrategicMonitoringResult.findAll,
+    StrategicMonitoringPeriod.findAll,
+    StrategicAuditEvent.create
+  ];
+  const p1Id = '11111111-1111-4111-8111-111111111111';
+  const p2Id = '22222222-2222-4222-8222-222222222222';
+  const period1 = { id: p1Id, code: 'S1', position: 1 };
+  const period2 = { id: p2Id, code: 'S2', position: 2 };
+  const rowsByItemAndPeriod = new Map();
+
+  sequelize.transaction = async (fn) => fn({});
+  StrategicMonitoringResult.findOrCreate = async ({ where }) => {
+    const key = `${where.action_item_id}:${where.monitoring_period_id}`;
+    const existing = rowsByItemAndPeriod.get(key);
+    if (existing) return [existing, false];
+    const created = {
+      id: `res-${key}`,
+      action_item_id: where.action_item_id,
+      monitoring_period_id: where.monitoring_period_id,
+      physical_progress: 0,
+      observations: null,
+      status: 'draft',
+      version: 1,
+      toJSON() { return { id: this.id, physical_progress: this.physical_progress }; },
+      async update(values) { Object.assign(this, values); }
+    };
+    rowsByItemAndPeriod.set(key, created);
+    return [created, true];
+  };
+  StrategicMonitoringResult.findAll = async ({ where }) => Array.from(rowsByItemAndPeriod.values()).filter((r) => r.action_item_id === where.action_item_id);
+  StrategicMonitoringPeriod.findAll = async () => [period1, period2];
+  StrategicAuditEvent.create = async () => ({});
+
+  const regularItem = {
+    id: 'item-overachieved',
+    custom_values: {
+      indicadorResultado: 'Numero de eventos generados',
+      indicadorResultadoActivo: true
+    },
+    async update(values) { Object.assign(this, values); }
+  };
+  const linkedPmItem = {
+    id: 'item-linked-pm',
+    custom_values: {
+      pm_plan_id: 99,
+      source_module: 'plan_mejoramiento',
+      indicadorResultado: 'Meta PM vinculada',
+      indicadorResultadoActivo: true
+    },
+    async update(values) { Object.assign(this, values); }
+  };
+
+  try {
+    const req = { user: { id: 1, role: 'planeacion_efectividad' }, headers: {} };
+
+    await upsertMonitoring({
+      req,
+      actionItem: regularItem,
+      periodId: p1Id,
+      period: period1,
+      payload: {
+        physical_progress: 50,
+        indicators_progress: { resultado: { progress: 50, observations: 'Corte 1' } },
+        status: 'submitted'
+      }
+    });
+    const savedS2 = await upsertMonitoring({
+      req,
+      actionItem: regularItem,
+      periodId: p2Id,
+      period: period2,
+      payload: {
+        physical_progress: 150,
+        indicators_progress: { resultado: { progress: 150, observations: 'Sobrecumplimiento S2' } },
+        status: 'submitted'
+      }
+    });
+
+    assert.equal(savedS2.physical_progress, 150);
+    assert.equal(regularItem.custom_values.progress_s2, 150);
+    assert.equal(regularItem.current_progress, 200);
+    assert.equal(regularItem.custom_values.total_progress, 200);
+
+    const savedPmS2 = await upsertMonitoring({
+      req,
+      actionItem: linkedPmItem,
+      periodId: p2Id,
+      period: period2,
+      payload: {
+        physical_progress: 150,
+        indicators_progress: { resultado: { progress: 150, observations: 'Tope PM' } },
+        status: 'submitted'
+      }
+    });
+
+    assert.equal(savedPmS2.physical_progress, 100);
+    assert.equal(linkedPmItem.custom_values.progress_s2, 100);
+    assert.equal(linkedPmItem.current_progress, 100);
+    assert.equal(linkedPmItem.custom_values.total_progress, 100);
+  } finally {
+    [
+      sequelize.transaction,
+      StrategicMonitoringResult.findOrCreate,
+      StrategicMonitoringResult.findAll,
+      StrategicMonitoringPeriod.findAll,
+      StrategicAuditEvent.create
+    ] = originals;
+  }
+});

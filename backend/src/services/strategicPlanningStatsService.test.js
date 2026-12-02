@@ -330,3 +330,63 @@ test('capStatisticalPercent caps overachieved progress at 100 and clamps negativ
   assert.equal(capStatisticalPercent(0), 0);
   assert.equal(capStatisticalPercent(-5), 0);
 });
+
+test('resolveItemMonitoringProgress recovers legacy clamped >100% period scores from monitoring_indicators while keeping PM items and statistical caps at 100%', () => {
+  const periodById = new Map([
+    ['p1', { id: 'p1', code: 'S1', position: 1 }],
+    ['p2', { id: 'p2', code: 'S2', position: 2 }]
+  ]);
+
+  // Escenario real de producción: S1=50% y S2=150% guardado antes como 100.00 en physical_progress
+  const legacyClampedItem = {
+    current_progress: 150,
+    custom_values: {
+      indicadorResultado: 'Numero de eventos generados',
+      indicadorResultadoActivo: true,
+      monitoring_indicators: {
+        p1: { resultado: { progress: 50, observations: 'Corte 1' } },
+        p2: { resultado: { progress: 150, observations: 'Corte 2 sobrecumplido' } }
+      }
+    }
+  };
+  const legacyClampedResults = [
+    { monitoring_period_id: 'p1', physical_progress: '50.00', status: 'submitted' },
+    { monitoring_period_id: 'p2', physical_progress: '100.00', status: 'submitted' }
+  ];
+  const recovered = resolveItemMonitoringProgress(legacyClampedItem, legacyClampedResults, periodById);
+  assert.deepEqual(recovered, {
+    avanceIp: 50,
+    avanceIip: 150,
+    avanceTotal: 200
+  });
+  assert.equal(capStatisticalPercent(recovered.avanceTotal), 100);
+
+  // Almacenamiento nativo directo (S2=150.00 guardado sin recorte)
+  const nativeOverachievedResults = [
+    { monitoring_period_id: 'p1', physical_progress: '50.00', status: 'submitted' },
+    { monitoring_period_id: 'p2', physical_progress: '150.00', status: 'submitted' }
+  ];
+  assert.deepEqual(resolveItemMonitoringProgress(legacyClampedItem, nativeOverachievedResults, periodById), {
+    avanceIp: 50,
+    avanceIip: 150,
+    avanceTotal: 200
+  });
+
+  // Ítem vinculado a Plan de Mejoramiento sigue limitado a 100% por periodo y total
+  const linkedPmItem = {
+    custom_values: {
+      pm_plan_id: 77,
+      source_module: 'plan_mejoramiento',
+      indicadorResultado: 'Meta PM',
+      indicadorResultadoActivo: true,
+      monitoring_indicators: {
+        p2: { resultado: { progress: 150 } }
+      }
+    }
+  };
+  assert.deepEqual(resolveItemMonitoringProgress(linkedPmItem, legacyClampedResults, periodById), {
+    avanceIp: 50,
+    avanceIip: 100,
+    avanceTotal: 100
+  });
+});

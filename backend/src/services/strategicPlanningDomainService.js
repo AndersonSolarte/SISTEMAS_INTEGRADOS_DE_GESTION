@@ -255,8 +255,10 @@ const upsertMonitoring = async ({ req, actionItem, periodId, period = null, payl
       return result;
     }
     const isPlanningStaff = ['administrador', 'planeacion_estrategica', 'planeacion_efectividad'].includes(req.user?.role);
+    const linked = Boolean(actionItem.custom_values?.pm_plan_id || actionItem.custom_values?.source_module === 'plan_mejoramiento');
+    const maxPeriodProgress = linked ? 100 : 999;
     let progress = isPlanningStaff && payload.physical_progress !== undefined && payload.physical_progress !== ''
-      ? Math.max(0, Math.min(999, Number(payload.physical_progress || 0)))
+      ? Math.max(0, Math.min(maxPeriodProgress, Number(payload.physical_progress || 0)))
       : Number(result.physical_progress || 0);
 
 
@@ -274,12 +276,12 @@ const upsertMonitoring = async ({ req, actionItem, periodId, period = null, payl
         const v = Object.entries(payload.indicators_progress).find(([key]) => key.toLowerCase() === ind.kind)?.[1];
         const prog = typeof v === 'object' ? Number(v?.progress) : Number(v);
         if (Number.isFinite(prog)) {
-          sumScores += Math.min(100, Math.max(0, prog));
+          sumScores += Math.min(maxPeriodProgress, Math.max(0, prog));
           anyScore = true;
         }
       }
       if (anyScore && isPlanningStaff) {
-        progress = Number((sumScores / totalCount).toFixed(1));
+        progress = Number((sumScores / totalCount).toFixed(2));
       }
       custom.monitoring_indicators = {
         ...(custom.monitoring_indicators || {}),
@@ -300,7 +302,6 @@ const upsertMonitoring = async ({ req, actionItem, periodId, period = null, payl
     const rows = await StrategicMonitoringResult.findAll({ where: { action_item_id: actionItem.id, deleted_at: null }, transaction });
     const validRows = rows.filter((row) => !row.deleted_at);
     const sumProgress = validRows.reduce((sum, row) => sum + Number(row.physical_progress || 0), 0);
-    const linked = Boolean(actionItem.custom_values?.pm_plan_id || actionItem.custom_values?.source_module === 'plan_mejoramiento');
     const currentProgress = linked
       ? fulfillment(validRows)
       : Number(Math.max(0, Math.min(999, sumProgress)).toFixed(2));

@@ -13,6 +13,7 @@ const {
   StrategicMonitoringResult,
   User
 } = require('../models');
+const { getActiveIndicators } = require('./actionPlanIndicators');
 
 const percent = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -55,8 +56,57 @@ const resolveMonitoringPeriodSlot = (period) => {
   return Number.isFinite(pos) ? pos : null;
 };
 
+const resolvePeriodResultProgress = (item, resRow, linked = false) => {
+  const baseProg = directPercent(resRow?.physical_progress);
+  if (linked || !resRow || baseProg === null) return baseProg;
+
+  const custom = item?.custom_values || {};
+  const periodInds = custom.monitoring_indicators?.[String(resRow.monitoring_period_id)];
+  if (!periodInds || typeof periodInds !== 'object') return baseProg;
+
+  let activeIndicators = getActiveIndicators(item);
+  const configured = ['Resultado', 'Logro', 'Impacto'].some(
+    (kind) => custom[`indicador${kind}Activo`] !== undefined || Boolean(custom[`indicador${kind}`])
+  );
+  if (!configured && !item?.indicator && !custom.indicator && activeIndicators[0]?.kind === 'principal') {
+    const inferred = [...new Set(
+      Object.keys(periodInds)
+        .map((key) => key.toLowerCase())
+        .filter((key) => ['resultado', 'logro', 'impacto', 'principal'].includes(key))
+    )].map((kind) => ({ kind }));
+    if (inferred.length > 0) activeIndicators = inferred;
+  }
+
+  const totalCount = activeIndicators.length || 1;
+  let rawSum = 0;
+  let cappedSum = 0;
+  let hasOverachievement = false;
+  let anyScore = false;
+
+  for (const ind of activeIndicators) {
+    const entry = Object.entries(periodInds).find(([key]) => key.toLowerCase() === ind.kind)?.[1];
+    const prog = typeof entry === 'object' ? Number(entry?.progress) : Number(entry);
+    if (Number.isFinite(prog)) {
+      rawSum += Math.max(0, Math.min(999, prog));
+      cappedSum += Math.max(0, Math.min(100, prog));
+      if (prog > 100) hasOverachievement = true;
+      anyScore = true;
+    }
+  }
+
+  if (!anyScore || !hasOverachievement) return baseProg;
+
+  const oldBuggedAvg = Number((cappedSum / totalCount).toFixed(1));
+  const trueAvg = Number((rawSum / totalCount).toFixed(2));
+  if (Math.abs(Number(baseProg.toFixed(1)) - oldBuggedAvg) < 0.01 && trueAvg > baseProg) {
+    return trueAvg;
+  }
+  return baseProg;
+};
+
 const resolveItemMonitoringProgress = (item, itemResults = [], periodById = new Map()) => {
   const custom = item?.custom_values || {};
+  const linked = Boolean(custom.pm_plan_id || custom.source_module === 'plan_mejoramiento');
   const validResults = (itemResults || []).filter(
     (r) => !r.deleted_at && r.physical_progress !== null && r.physical_progress !== undefined && r.physical_progress !== ''
   );
@@ -75,19 +125,21 @@ const resolveItemMonitoringProgress = (item, itemResults = [], periodById = new 
   const customS2 = percent(custom.progress_s2);
 
   if (hasLiveMonitoring) {
-    const avanceIp = s1Result ? directPercent(s1Result.physical_progress) : customS1;
-    const avanceIip = s2Result ? directPercent(s2Result.physical_progress) : customS2;
-    const resultsSum = validResults.reduce((acc, r) => acc + (directPercent(r.physical_progress) || 0), 0);
+    const avanceIp = s1Result ? resolvePeriodResultProgress(item, s1Result, linked) : customS1;
+    const avanceIip = s2Result ? resolvePeriodResultProgress(item, s2Result, linked) : customS2;
+    const resultsSum = validResults.reduce(
+      (acc, r) => acc + (resolvePeriodResultProgress(item, r, linked) || 0),
+      0
+    );
     const extraS1 = !s1Result && avanceIp !== null ? avanceIp : 0;
     const extraS2 = !s2Result && avanceIip !== null ? avanceIip : 0;
-    const linked = Boolean(custom.pm_plan_id || custom.source_module === 'plan_mejoramiento');
     const rawTotal = Number(Math.max(0, resultsSum + extraS1 + extraS2).toFixed(2));
     const avanceTotal = linked ? Math.min(100, rawTotal) : rawTotal;
     return { avanceIp, avanceIip, avanceTotal };
   }
 
-  const avanceIp = customS1 !== null ? customS1 : (s1Result ? directPercent(s1Result.physical_progress) : null);
-  const avanceIip = customS2 !== null ? customS2 : (s2Result ? directPercent(s2Result.physical_progress) : null);
+  const avanceIp = customS1 !== null ? customS1 : (s1Result ? resolvePeriodResultProgress(item, s1Result, linked) : null);
+  const avanceIip = customS2 !== null ? customS2 : (s2Result ? resolvePeriodResultProgress(item, s2Result, linked) : null);
 
   let avanceTotal = percent(item?.current_progress);
   if (avanceTotal === null) avanceTotal = percent(custom.total_progress);
