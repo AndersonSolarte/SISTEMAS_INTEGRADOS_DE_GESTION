@@ -567,6 +567,7 @@ const runMigrations = async () => {
     await models.GoogleCalendarConnection.sync();
     await ensureColumn(qi, 'digital_meeting_minutes', 'finalized_at', { type: DataTypes.DATE, allowNull: true });
     await ensureColumn(qi, 'digital_meeting_minutes', 'distributed_at', { type: DataTypes.DATE, allowNull: true });
+    await ensureColumn(qi, 'digital_meeting_minutes', 'archive_notified_at', { type: DataTypes.DATE, allowNull: true });
     await ensureColumn(qi, 'digital_meeting_minutes', 'distribution_count', { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 });
     await ensureColumn(qi, 'digital_meeting_signatures', 'privacy_accepted_at', { type: DataTypes.DATE, allowNull: true });
     await ensureColumn(qi, 'digital_meeting_signatures', 'privacy_policy_version', { type: DataTypes.STRING(40), allowNull: true });

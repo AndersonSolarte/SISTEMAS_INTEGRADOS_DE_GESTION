@@ -14,6 +14,7 @@ const DigitalMeetingMinute = sequelize.define('DigitalMeetingMinute', {
   published_at: { type: DataTypes.DATE, allowNull: true },
   finalized_at: { type: DataTypes.DATE, allowNull: true },
   distributed_at: { type: DataTypes.DATE, allowNull: true },
+  archive_notified_at: { type: DataTypes.DATE, allowNull: true },
   distribution_count: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   created_by: { type: DataTypes.INTEGER, allowNull: false },
   updated_by: { type: DataTypes.INTEGER, allowNull: true },

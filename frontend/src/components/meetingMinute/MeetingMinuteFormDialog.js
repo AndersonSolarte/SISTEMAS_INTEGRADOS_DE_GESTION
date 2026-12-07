@@ -3521,6 +3521,7 @@ export default function MeetingMinuteFormDialog({ open, document, user, onClose 
         {expiringMinutes.length > 0 && (
           <Alert severity="warning" icon={<NotificationsActive />} sx={{ mb: 2, fontWeight: 700 }}>
             Tienes {expiringMinutes.length} {expiringMinutes.length === 1 ? 'acta próxima a archivarse' : 'actas próximas a archivarse'} al completar {retentionDays} días desde su creación.
+            {' '}Al archivarse, se enviará únicamente al responsable principal el PDF con las firmas disponibles, aunque falten firmas.
           </Alert>
         )}
         <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1.5}>

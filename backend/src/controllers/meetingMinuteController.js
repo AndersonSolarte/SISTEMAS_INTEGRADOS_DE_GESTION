@@ -228,7 +228,7 @@ const minuteParticipantMessageId = (minuteCode, recipientEmail) => {
   return `<minute.${safeCode}.${safeEmail}@unicesmag.edu.co>`;
 };
 
-const resolveMinutePrimaryResponsible = async (minute) => {
+const resolveMinutePrimaryResponsible = async (minute, { allowCreatorFallback = true } = {}) => {
   const content = minute?.content || {};
   const data = Array.isArray(content.responsables_data) ? content.responsables_data : [];
   const primary = data.find((r) => r.is_primary) || data[0];
@@ -247,6 +247,12 @@ const resolveMinutePrimaryResponsible = async (minute) => {
         email: clean(user.email, 254).toLowerCase()
       };
     }
+  }
+  if (!allowCreatorFallback) {
+    if (!primary && content.responsable_email) {
+      return { name: formatPersonName(content.responsable || 'Responsable de la reunión'), email: clean(content.responsable_email, 254).toLowerCase() };
+    }
+    return null;
   }
   if (minute?.created_by) {
     const creator = await User.findByPk(minute.created_by, { attributes: ['nombre', 'email'] });
@@ -937,6 +943,41 @@ const listMeetingLocations = wrap(async (_req, res) => {
 const minuteExpirationDate = (createdAt) => new Date(new Date(createdAt).getTime() + MINUTE_RETENTION_MS);
 const minuteDaysRemaining = (createdAt, now = Date.now()) => Math.max(0, Math.ceil((minuteExpirationDate(createdAt).getTime() - now) / 86400000));
 const activeRetentionWhere = () => ({ [Op.gt]: new Date(Date.now() - MINUTE_RETENTION_MS) });
+
+const startArchiveNotifications = () => {
+  const { createArchiveNotifier } = require('../services/meetingMinuteArchiveService');
+  const run = createArchiveNotifier({
+    sequelize, Minute: DigitalMeetingMinute, Op, retentionMs: MINUTE_RETENTION_MS,
+    includes: [
+      { model: DigitalMeetingParticipant, as: 'participants' },
+      { model: DigitalMeetingSignature, as: 'signatures' },
+      { model: Documento, as: 'documento', required: false }
+    ],
+    notify: async (minute) => {
+      const responsible = await resolveMinutePrimaryResponsible(minute, { allowCreatorFallback: false });
+      if (!responsible?.email) throw new Error('El responsable principal no tiene correo registrado.');
+      const buffer = await buildSignedMinutePdfBuffer(minute, { hideSignatures: false });
+      const text = `Cordial saludo, ${responsible.name}.\n\nEl acta ${minute.code} cumplió ${MINUTE_RETENTION_DAYS} días desde su creación y pasó al archivo histórico. Se adjunta el PDF con el contenido y las firmas disponibles al momento del envío, aunque existan firmas pendientes. Este envío no certifica que todas las personas hayan firmado.\n\nEl documento se remite únicamente al responsable principal para su custodia.`;
+      const result = await sendInstitutionalEmail({
+        to: responsible.email,
+        subject: `${minute.code} · Acta archivada al cumplir ${MINUTE_RETENTION_DAYS} días`,
+        text,
+        html: renderInstitutionalTemplate({
+          title: 'Acta archivada · Copia para el responsable',
+          introHtml: `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, bodyHtml: ''
+        }),
+        attachments: [{ filename: `${minute.code}-ARCHIVO.pdf`, content: buffer, contentType: 'application/pdf' }],
+        allowExternalRecipients: true
+      });
+      if (!result?.success || result.suppressed) throw new Error(result?.error || 'El correo no fue entregado al transporte.');
+    }
+  });
+  const check = () => run().catch((error) => console.warn('[meeting-minute] Avisos de archivo:', error.message));
+  check();
+  const timer = setInterval(check, 60 * 60 * 1000);
+  timer.unref?.();
+  return timer;
+};
 
 const addRetentionMetadata = (minute) => {
   minute.setDataValue('retention', {
@@ -3296,6 +3337,7 @@ const updateComments = wrap(async (req, res) => {
 });
 
 module.exports = {
+  startArchiveNotifications,
   calendarAvailability,
   calendarSuggestions,
   calendarOAuthCallback,

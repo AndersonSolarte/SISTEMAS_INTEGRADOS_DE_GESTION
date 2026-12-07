@@ -476,6 +476,9 @@ testConnection()
       await DigitalMeetingParticipant.sync();
       await DigitalMeetingSignature.sync();
       const meetingMinuteTable = await qi.describeTable('digital_meeting_minutes');
+      if (!meetingMinuteTable.archive_notified_at) {
+        await qi.addColumn('digital_meeting_minutes', 'archive_notified_at', { type: DataTypes.DATE, allowNull: true });
+      }
       if (!meetingMinuteTable.finalized_at) {
         await qi.addColumn('digital_meeting_minutes', 'finalized_at', { type: DataTypes.DATE, allowNull: true });
       }
@@ -524,6 +527,7 @@ testConnection()
     const { startSubmissionEmailWorker } = require('./services/desplazamientoViaticos/legalizacionSubmissionQueue');
     startSubmissionEmailWorker();
     startServer(DEFAULT_PORT);
+    require('./controllers/meetingMinuteController').startArchiveNotifications();
   })
   .catch((error) => {
     console.error('No fue posible iniciar el backend:', error?.message || error);
