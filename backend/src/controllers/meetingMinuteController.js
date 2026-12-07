@@ -2702,12 +2702,14 @@ const downloadPdf = wrap(async (req, res) => {
   const buffer = await buildSignedMinutePdfBuffer(minute, { hideSignatures: isCopy });
   const rawTitle = minute.content?.titulo || '';
   const cleanTitle = String(rawTitle).replace(/[/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
-  const datePart = minute.content?.fecha || minute.code;
-  const safeAsciiTitle = cleanTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const datePart = String(minute.content?.fecha || minute.code || 'REUNION').replace(/[/\\?%*:|"<>\x00-\x1f\x7f]/g, '-');
+  // HTTP's quoted filename must contain printable ASCII, including when
+  // titles pasted from Word contain curly quotes, dashes or emoji.
+  const safeAsciiTitle = cleanTitle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').trim();
   const titlePartAscii = safeAsciiTitle ? ` - ${safeAsciiTitle}` : '';
   const titlePartUtf8 = cleanTitle ? ` - ${cleanTitle}` : '';
   const copySuffix = isCopy ? ' - COPIA' : '';
-  const asciiFilename = `ACTA-${datePart}${titlePartAscii}${copySuffix}.pdf`;
+  const asciiFilename = `ACTA-${datePart}${titlePartAscii}${copySuffix}.pdf`.replace(/[^\x20-\x7e]/g, '');
   const encodedFilename = encodeURIComponent(`ACTA-${datePart}${titlePartUtf8}${copySuffix}.pdf`);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`);

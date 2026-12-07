@@ -53,7 +53,18 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    // Downloads use responseType 'blob', including JSON error responses.
+    // Decode those responses so callers can show the server's actual reason.
+    const responseIsBlob = typeof Blob !== 'undefined' && error?.response?.data instanceof Blob;
+    if (responseIsBlob) {
+      try {
+        const data = JSON.parse(await error.response.data.text());
+        if (data && typeof data === 'object' && !Array.isArray(data)) error.response.data = data;
+      } catch (_) {
+        // A proxy may return HTML or an empty body instead of JSON.
+      }
+    }
     if (error.response?.status === 401 && !error.config?.skipAuthRedirect) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -65,11 +76,11 @@ api.interceptors.response.use(
       window.location.href = '/login';
     }
 
-    const responseIsBlob = typeof Blob !== 'undefined' && error?.response?.data instanceof Blob;
-    if (error?.response && !responseIsBlob && !error.response.data?.message) {
+    if (error?.response && !error.response.data?.message) {
       const status = Number(error.response.status) || 500;
       const fallbackMessage = HTTP_STATUS_MESSAGES[status] || 'Error de comunicacion con la API';
-      error.response.data = { ...(error.response.data || {}), message: fallbackMessage };
+      const data = error.response.data;
+      error.response.data = { ...(data && typeof data === 'object' && !(typeof Blob !== 'undefined' && data instanceof Blob) ? data : {}), message: fallbackMessage };
     }
 
     return Promise.reject(error);
