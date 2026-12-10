@@ -19,6 +19,7 @@ test('getActiveIndicators parses single indicator activity', () => {
   const list = getActiveIndicators(item);
   assert.equal(list.length, 1);
   assert.equal(list[0].kind, 'principal');
+  assert.equal(list[0].shortLabel, 'Gestión');
   assert.equal(list[0].indicator, '10 convenios firmados');
   assert.equal(list[0].target, '10');
 });
@@ -38,6 +39,8 @@ test('getActiveIndicators parses multiple structured indicators', () => {
   const list = getActiveIndicators(item);
   assert.equal(list.length, 2);
   assert.equal(list[0].kind, 'resultado');
+  assert.equal(list[0].label, 'Indicador de gestión');
+  assert.equal(list[0].shortLabel, 'Gestión');
   assert.equal(list[0].indicator, '50 estudiantes matriculados');
   assert.equal(list[1].kind, 'logro');
   assert.equal(list[1].indicator, '80% de aprobación');
@@ -61,6 +64,8 @@ test('getActiveIndicators ignores ghost indicators with empty text even if flag 
   const list = getActiveIndicators(item);
   assert.equal(list.length, 1);
   assert.equal(list[0].kind, 'resultado');
+  assert.equal(list[0].label, 'Indicador de gestión');
+  assert.equal(list[0].shortLabel, 'Gestión');
   assert.equal(list[0].indicator, 'I1. Existencia de ejercicios...');
 });
 

@@ -35,7 +35,7 @@ test('blank template includes all indicator storage columns without sample activ
   const sheet = book.getWorksheet('INDICADORES');
   assert.equal(sheet.columnCount, 18);
   assert.equal(sheet.rowCount, 1);
-  assert.equal(sheet.getCell('J1').value, 'FIN RESULTADO');
+  assert.equal(sheet.getCell('J1').value, 'FIN GESTIÓN');
   assert.equal(sheet.getCell('O1').value, 'IMPACTO ACTIVO');
 });
 

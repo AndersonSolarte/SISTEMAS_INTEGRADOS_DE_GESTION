@@ -31,11 +31,11 @@ test('saving an incomplete legacy indicator opens its objective and activity, fo
   expect(screen.getByRole('button', { name: 'Contraer objetivo 2' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Expandir objetivo 1' })).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('button', { name: 'Faltan datos obligatorios · Revisar' })).toBeInTheDocument();
-  const date = await screen.findByLabelText('Fecha inicio de resultado');
+  const date = await screen.findByLabelText('Fecha inicio de gestión');
   expect(date).toHaveValue('');
   await waitFor(() => expect(date).toHaveFocus());
   expect(service.update).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox', { name: 'Meta de resultado' })).toHaveValue('12 informes');
+  expect(screen.getByRole('textbox', { name: 'Meta de gestión' })).toHaveValue('12 informes');
   fireEvent.change(date, { target: { value: '2026-11-01' } });
   await waitFor(() => expect(service.update).toHaveBeenCalledTimes(1), { timeout: 3500 });
   const saved = service.update.mock.calls[0][1].contenido.objetivos;

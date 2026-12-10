@@ -1267,7 +1267,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
                 </MenuItem>
                 <MenuItem onClick={() => { setPresetMenuAnchor(null); openPresetField('indicators'); }}>
                   <ListItemIcon><AssessmentOutlined fontSize="small" sx={{ color: '#0284c7' }} /></ListItemIcon>
-                  <ListItemText primary="Indicadores y metas" secondary="Bloque dinámico: Resultado, Logro, Impacto" />
+                  <ListItemText primary="Indicadores y metas" secondary="Bloque dinámico: Gestión, Logro, Impacto" />
                 </MenuItem>
               </Menu>
               <Button
@@ -3439,8 +3439,8 @@ export default function StrategicPlanningPlatform({ onBack }) {
                 <Typography variant="body2" color="text.secondary">Seleccione una política para filtrar sus líneas. Ambos campos permiten escribir valores propios en la actividad.</Typography>
               </Paper> : fieldForm.preset === 'indicators' ? <Paper variant="outlined" sx={{ p: 3, borderRadius: 3, bgcolor: '#f5f8ff' }}>
                 <Typography fontWeight={800} mb={1}>Bloque estructurado de indicadores y metas</Typography>
-                <Stack direction="row" spacing={1} mb={2}><Chip label="Indicador de resultado" color="primary" variant="outlined" /><Chip label="Indicador de logro" color="primary" variant="outlined" /><Chip label="Indicador de impacto" color="primary" variant="outlined" /></Stack>
-                <Typography variant="body2" color="text.secondary">Permite agregar de forma dinámica indicadores de resultado, logro e impacto con sus respectivas metas (sin fechas). Ocupa el ancho completo del formulario en la posición donde se ubique.</Typography>
+                <Stack direction="row" spacing={1} mb={2}><Chip label="Indicador de gestión" color="primary" variant="outlined" /><Chip label="Indicador de logro" color="primary" variant="outlined" /><Chip label="Indicador de impacto" color="primary" variant="outlined" /></Stack>
+                <Typography variant="body2" color="text.secondary">Permite agregar de forma dinámica indicadores de gestión, logro e impacto con sus respectivas metas (sin fechas). Ocupa el ancho completo del formulario en la posición donde se ubique.</Typography>
               </Paper> : <Typography variant="body2" color="text.secondary">Disponible en los Planes de Acción de este PED.</Typography>}
             </Box>
           </Box>

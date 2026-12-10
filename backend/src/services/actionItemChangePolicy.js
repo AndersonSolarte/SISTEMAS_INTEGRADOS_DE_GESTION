@@ -14,7 +14,7 @@ function snapshot(item) {
 function differences(before, after, schemaFields = []) {
   const changes = fields.filter(key => !same(before[key], after[key])).map(key => ({ key, label: labels[key], before: before[key] ?? null, after: after[key] ?? null }));
   const customLabels = { activity: 'Actividad', strategic_objective: 'Objetivo estratégico', strategic_guideline: 'Lineamiento estratégico', macroactivity: 'Macroactividad', responsible: 'Responsable de ejecución', co_responsible: 'Corresponsables',
-    ...Object.fromEntries(['Resultado', 'Logro', 'Impacto'].flatMap(kind => [[`indicador${kind}`, `Indicador de ${kind.toLowerCase()}`], [`meta${kind}`, `Meta de ${kind.toLowerCase()}`], [`indicador${kind}Activo`, `Indicador de ${kind.toLowerCase()} habilitado`]])),
+    ...Object.fromEntries(['Resultado', 'Logro', 'Impacto'].flatMap(kind => [[`indicador${kind}`, `Indicador de ${kind === 'Resultado' ? 'gestión' : kind.toLowerCase()}`], [`meta${kind}`, `Meta de ${kind === 'Resultado' ? 'gestión' : kind.toLowerCase()}`], [`indicador${kind}Activo`, `Indicador de ${kind === 'Resultado' ? 'gestión' : kind.toLowerCase()} habilitado`]])),
     ...Object.fromEntries(schemaFields.map(field => [field.key, field.label])) };
   for (const key of new Set([...Object.keys(before.custom_values || {}), ...Object.keys(after.custom_values || {})])) {
     if (!protectedKey(key) && !same(before.custom_values?.[key], after.custom_values?.[key])) {

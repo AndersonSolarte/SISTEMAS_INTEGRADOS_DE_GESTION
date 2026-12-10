@@ -1,4 +1,6 @@
+import useActivityTableSelection, { compactActivityTableSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
+import { actionPlanSigningMeeting } from '../utils/actionPlanSigningMeeting';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { actionPlanMinuteRichText } from '../utils/actionPlanMinuteRichText';
 import { ACTION_PLAN_MINUTE_KINDS, actionPlanMinuteKind, actionPlanMinuteConfig } from '../utils/actionPlanMinuteKind';
@@ -54,7 +56,7 @@ const STATUS_LABELS = {
 const emptyItem = { macroactivity: '', activity: '', indicator_type: '', starts_on: '', ends_on: '', indicator: '', target: '', co_responsibles: [], budget: '', custom_values: {} };
 const DEFAULT_ACTIVITY_FIELDS = [
   { id: 'def-activity', key: 'activity', label: 'Nombre o descripción de la Actividad', data_type: 'long_text', required: true, position: 1 },
-  { id: 'def-indicator-type', key: 'indicator_type', label: 'Tipo de Indicador', data_type: 'list', required: false, position: 2, options: ['Gestión','Resultado','Producto','Impacto'] },
+  { id: 'def-indicator-type', key: 'indicator_type', label: 'Tipo de Indicador', data_type: 'list', required: false, position: 2, options: ['Gestión','Logro','Producto','Impacto'] },
   { id: 'def-indicator', key: 'indicator', label: 'Indicador', data_type: 'text', required: false, position: 3 },
   { id: 'def-target', key: 'target', label: 'Meta', data_type: 'text', required: false, position: 4 },
   { id: 'def-starts-on', key: 'starts_on', label: 'Fecha de inicio', data_type: 'date', required: false, position: 5 },
@@ -449,9 +451,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   const [activitySearch, setActivitySearch] = useState('');
   const [minuteSearch, setMinuteSearch] = useState('');
   // Paginación de tablas (5 por defecto, con opciones 5, 10, 20, 50)
-  const [itemsPage, setItemsPage] = useState(0);
   const [activityTableExpanded, setActivityTableExpanded] = useState(false);
-  const [itemsRowsPerPage, setItemsRowsPerPage] = useState(5);
   const [activityOriginFilter, setActivityOriginFilter] = useState('all');
 
   const pmItemsCount = useMemo(() => {
@@ -470,11 +470,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   }, [detail?.items, activityOriginFilter]);
   const [actasPage, setActasPage] = useState(0);
   const [actasRowsPerPage, setActasRowsPerPage] = useState(5);
-  const [tab4Page, setTab4Page] = useState(0);
-  const [tab4RowsPerPage, setTab4RowsPerPage] = useState(5);
 
   useEffect(() => { setActasPage(0); }, [minuteSearch]);
-  useEffect(() => { setTab4Page(0); }, [activitySearch]);
   const [evidenceModalOpen, setEvidenceModalOpen] = useState(false);
   const [evidenceItem, setEvidenceItem] = useState(null);
   const [evalModalOpen, setEvalModalOpen] = useState(false);
@@ -496,6 +493,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   const [published, setPublished] = useState(null);
   const [dynamicImportPreview, setDynamicImportPreview] = useState(null);
   const [editingItemId, setEditingItemId] = useState(null);
+  const activitySelection = useActivityTableSelection(planId);
   const [editingProposalRevision, setEditingProposalRevision] = useState(0);
   const [initialEditingItem, setInitialEditingItem] = useState(null);
   const [editingItemVersion, setEditingItemVersion] = useState(null);
@@ -1550,9 +1548,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     }
     if (field.key === 'indicator_type') {
       const custom = item.custom_values || {};
-      if (item.indicator_type) return item.indicator_type;
-      if (custom.indicator_type) return custom.indicator_type;
-      if (custom.indicadorResultadoActivo) return 'Resultado';
+      if (item.indicator_type) return /^resultado$/i.test(item.indicator_type) ? 'Gestión' : item.indicator_type;
+      if (custom.indicator_type) return /^resultado$/i.test(custom.indicator_type) ? 'Gestión' : custom.indicator_type;
+      if (custom.indicadorResultadoActivo) return 'Gestión';
       if (custom.indicadorLogroActivo) return 'Logro';
       if (custom.indicadorImpactoActivo) return 'Impacto';
       return '';
@@ -2125,8 +2123,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     }
 
     options = filterRelatedOptions(field, options, activityFields, fieldValue);
+    if (field.key === 'indicator_type') options = options.map(option => ({ ...option, value: /^resultado$/i.test(option.value || '') ? 'Gestión' : option.value, label: /^resultado$/i.test(option.label || '') ? 'Gestión' : option.label })).filter((option, index, all) => all.findIndex(entry => entry.value === option.value) === index);
 
-    if (field.key === 'indicator_type' && !options.length) options = ['Gestión','Resultado','Producto','Impacto'].map((value) => ({ value, label: value }));
+    if (field.key === 'indicator_type' && !options.length) options = ['Gestión','Logro','Producto','Impacto'].map((value) => ({ value, label: value }));
     
     // Si aún no hay opciones y es corresponsables o responsables, buscar en cualquier lista de dependencias disponible
     if (['responsible', 'responsable_de_ejecucion', 'co_responsibles'].includes(field.key) && !options.length) {
@@ -2585,6 +2584,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   };
 
   const editItem = async (row, proposal = null) => {
+    activitySelection.select(row.id);
     let requests = activityChangeRequests;
     if (!proposal && ['administrador', 'planeacion_efectividad'].includes(user?.role)) {
       try {
@@ -3346,7 +3346,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       if (latestMinute?.id && (activeMeeting?.status === 'formalized' || latestMinute?.status === 'finalized' || latestMinute?.drive_file_id)) {
         handleFinalizeMinute(true);
       }
-      return { success: true, signatures_reset: signaturesReset, minute_id: savedMeeting?.data?.minute_id || latestMinute?.id };
+      return { success: true, meeting_id: savedMeeting?.data?.id || activeMeetingId, signatures_reset: signaturesReset, minute_id: savedMeeting?.data?.minute_id || latestMinute?.id };
     } catch (error) {
       setSaveStatus('error');
       if (error.response?.status === 409) setDraftConflict(true);
@@ -3443,14 +3443,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     catch (error) { enqueueSnackbar(error.response?.data?.message || 'No fue posible publicar el acta.', { variant: 'error' }); }
   };
   const enableQrSigning = async (onlyPending = false) => {
-    let currentMeeting = activeMeeting;
-    if (!currentMeeting?.id || hasUnsavedChangesRef.current || selectedMeetingId === '__new__') {
-      const saveRes = await saveMeeting(false);
-      if (!saveRes || !saveRes.success) return;
-      currentMeeting = detail?.meetings?.find((m) => String(m.id) === String(selectedMeetingId)) || activeMeeting;
-    }
-    if (!currentMeeting?.id) return enqueueSnackbar('Primero guarde la reunión y sus participantes.', { variant: 'warning' });
     try {
+      const currentMeeting = await actionPlanSigningMeeting({
+        currentMeeting: activeMeeting,
+        needsSave: !activeMeeting?.id || hasUnsavedChangesRef.current || selectedMeetingId === '__new__',
+        save: () => saveMeeting(false),
+        reload: () => strategicPlanningService.getActionPlan(planId)
+      });
+      if (!currentMeeting?.id) return;
       const versions = [...(currentMeeting.minuteVersions || [])].sort((a, b) => Number(b.version) - Number(a.version));
       let minuteVersion = versions.find((version) => ['draft', 'review', 'signing'].includes(version.status));
       if (!minuteVersion) {
@@ -3689,6 +3689,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   };
 
   const handleOpenEvalModal = (it, targetKind = null, selectedPeriodId = null) => {
+    activitySelection.select(it.id);
     setEvaluatingItem(it);
     const applicablePeriods = periods.filter((p) => isPeriodApplicableToItem(it, p));
     const targetPeriod = periods.find((p) => String(p.id) === String(selectedPeriodId))
@@ -4315,7 +4316,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 }} sx={{ borderRadius: 3.5, overflow: 'hidden', borderColor: '#e2e8f0', boxShadow: '0 4px 20px rgba(0,0,0,0.03)',
                   ...(activityTableExpanded ? { position: 'fixed', inset: { xs: 8, md: 20 }, zIndex: 1301,
                     display: 'flex', flexDirection: 'column', bgcolor: '#ffffff' } : {}) }}>
-                  <Box sx={{ px: 3, py: 2, bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                  <Box sx={{ px: 2, py: 1.25, bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
                       <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
                         <Typography variant="h6" fontWeight={900} color="#0f172a" sx={{ fontSize: 16 }}>
@@ -4328,7 +4329,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               label={`Todas (${detail.items?.length || 0})`}
                               color={activityOriginFilter === 'all' ? 'primary' : 'default'}
                               variant={activityOriginFilter === 'all' ? 'filled' : 'outlined'}
-                              onClick={() => { setActivityOriginFilter('all'); setItemsPage(0); }}
+                              onClick={() => { setActivityOriginFilter('all');  }}
                               sx={{ fontWeight: 800, cursor: 'pointer' }}
                             />
                             <Chip
@@ -4336,14 +4337,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               label={`Institucionales (${(detail.items?.length || 0) - pmItemsCount})`}
                               color={activityOriginFilter === 'plan_accion' ? 'primary' : 'default'}
                               variant={activityOriginFilter === 'plan_accion' ? 'filled' : 'outlined'}
-                              onClick={() => { setActivityOriginFilter('plan_accion'); setItemsPage(0); }}
+                              onClick={() => { setActivityOriginFilter('plan_accion');  }}
                               sx={{ fontWeight: 800, cursor: 'pointer' }}
                             />
                             <Chip
                               size="small"
                               icon={<TrendingUp sx={{ fontSize: '14px !important', color: activityOriginFilter === 'plan_mejoramiento' ? '#ffffff !important' : '#c2410c !important' }} />}
                               label={`Plan de Mejoramiento (${pmItemsCount})`}
-                              onClick={() => { setActivityOriginFilter('plan_mejoramiento'); setItemsPage(0); }}
+                              onClick={() => { setActivityOriginFilter('plan_mejoramiento');  }}
                               sx={{
                                 fontWeight: 900,
                                 cursor: 'pointer',
@@ -4374,7 +4375,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                   )}
                   <TableContainer sx={{ width: '100%', maxWidth: '100%', overflow: 'auto', maxHeight: activityTableExpanded ? 'none' : '76vh',
                     ...(activityTableExpanded ? { flex: 1, minHeight: 0 } : {}), WebkitOverflowScrolling: 'touch' }}>
-                    <Table stickyHeader size="small" sx={{ width: activityTableWidth, minWidth: '100%', tableLayout: 'fixed' }}>
+                    <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, width: activityTableWidth, minWidth: '100%', tableLayout: 'fixed' }}>
                       <colgroup>
                         <col style={{ width: 160 }} />
                         {recordColumns.map((field) => <col key={field.key} style={{ width: activityColumnWidth(field) }} />)}
@@ -4401,7 +4402,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             </TableCell>
                           </TableRow>
                         ) : (
-                          filteredTableItems.slice(itemsPage * itemsRowsPerPage, itemsPage * itemsRowsPerPage + itemsRowsPerPage).map((row, rowIdx) => {
+                          filteredTableItems.map((row, rowIdx) => {
                             const indicators = getActiveIndicators(row);
                             const indCount = indicators.length;
                             const isEvenActivity = rowIdx % 2 === 0;
@@ -4410,11 +4411,12 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             return indicators.map((ind, indIdx) => {
                               const isFirstSubrow = indIdx === 0;
                               const isLastSubrow = indIdx === indCount - 1;
-                              const cellBorderBottom = isLastSubrow ? '2.5px solid #94a3b8' : '1px dashed #cbd5e1';
+                              const cellBorderBottom = isLastSubrow ? '1.5px solid #b9c9df' : '1px dashed #cbd5e1';
 
                               return (
                                 <TableRow
                                   key={`${row.id}-${ind.kind}-${indIdx}`}
+                                  {...activitySelection.rowProps(row.id)}
                                   hover
                                   sx={{
                                     bgcolor: activityBg,
@@ -4429,7 +4431,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                       sx={{
                                         bgcolor: activityBg,
                                         verticalAlign: 'middle',
-                                        borderBottom: '2.5px solid #94a3b8',
+                                        borderBottom: '1.5px solid #b9c9df',
                                         borderRight: '1.5px solid #cbd5e1',
                                         py: 1.2,
                                         px: 1,
@@ -4500,9 +4502,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                   />
                                                 </Box>
                                               )}
-                                              <ActivityTableText value={ind.indicator} label={`${row.code} · ${ind.shortLabel}`} sx={{ fontWeight: 600, color: '#1e293b' }} />
+                                              <ActivityTableText lines={2} value={ind.indicator} label={`${row.code} · ${ind.shortLabel}`} sx={{ fontWeight: 600, color: '#1e293b' }} />
                                               {Boolean(ind.target) && (
-                                                <ActivityTableText value={`Meta: ${ind.target}`} label={`${row.code} · Meta`} sx={{ color: '#059669', fontWeight: 700, mt: 0.5 }} />
+                                                <ActivityTableText lines={2} value={`Meta: ${ind.target}`} label={`${row.code} · Meta`} sx={{ color: '#059669', fontWeight: 700, mt: 0.5 }} />
                                               )}
                                             </Box>
                                           ) : isIndicatorField(field) ? (
@@ -4524,10 +4526,10 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                   }}
                                                 />
                                               )}
-                                              <ActivityTableText value={ind.indicator} label={`${row.code} · ${ind.shortLabel}`} />
+                                              <ActivityTableText lines={2} value={ind.indicator} label={`${row.code} · ${ind.shortLabel}`} />
                                             </Box>
                                           ) : (field.key === 'target' || field.key === 'meta') ? (
-                                            <ActivityTableText value={ind.target} label={`${row.code} · Meta`} sx={{ color: '#059669', fontWeight: 700 }} />
+                                            <ActivityTableText lines={2} value={ind.target} label={`${row.code} · Meta`} sx={{ color: '#059669', fontWeight: 700 }} />
                                           ) : (
                                             <Chip
                                               size="small"
@@ -4564,7 +4566,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                           fontSize: 12.5,
                                           color: '#334155',
                                           bgcolor: activityBg,
-                                          borderBottom: '2.5px solid #94a3b8',
+                                          borderBottom: '1.5px solid #b9c9df',
                                           borderRight: '1px solid #cbd5e1',
                                           verticalAlign: 'middle',
                                           py: 1.2,
@@ -4592,7 +4594,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                                 />
                                               </Tooltip>
                                             )}
-                                            <ActivityTableText value={recordValue(row, field)} label={`${row.code} · ${field.label}`} sx={{ fontWeight: 700, color: '#0f172a' }} />
+                                            <ActivityTableText lines={2} value={recordValue(row, field)} label={`${row.code} · ${field.label}`} sx={{ fontWeight: 700, color: '#0f172a' }} />
                                             {indCount > 1 && (
                                               <Chip
                                                 size="small"
@@ -4614,7 +4616,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                             {formatFecha(recordValue(row, field))}
                                           </Typography>
                                         ) : (
-                                          <ActivityTableText value={recordValue(row, field)} label={`${row.code} · ${field.label}`} />
+                                          <ActivityTableText lines={2} value={recordValue(row, field)} label={`${row.code} · ${field.label}`} />
                                         )}
                                       </TableCell>
                                     );
@@ -4629,7 +4631,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                         bgcolor: activityBg,
                                         position: 'sticky', right: 0, zIndex: 2, width: 88,
                                         verticalAlign: 'middle',
-                                        borderBottom: '2.5px solid #94a3b8',
+                                        borderBottom: '1.5px solid #b9c9df',
                                         borderLeft: '1.5px solid #cbd5e1'
                                       }}
                                     >
@@ -4661,26 +4663,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       </TableBody>
                     </Table>
                   </TableContainer>
-                  <TablePagination
-                    component="div"
-                    count={detail.items?.length || 0}
-                    page={itemsPage}
-                    onPageChange={(_, newPage) => setItemsPage(newPage)}
-                    rowsPerPage={itemsRowsPerPage}
-                    onRowsPerPageChange={(e) => {
-                      setItemsRowsPerPage(parseInt(e.target.value, 10));
-                      setItemsPage(0);
-                    }}
-                    rowsPerPageOptions={[5, 10, 20, 50]}
-                    labelRowsPerPage="Filas por página:"
-                    labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`}
-                    sx={{
-                      borderTop: '1px solid #e2e8f0',
-                      bgcolor: '#ffffff',
-                      '.MuiTablePagination-toolbar': { minHeight: 48, px: 2 },
-                      '.MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows': { fontSize: 12.5, fontWeight: 700, color: '#475569' }
-                    }}
-                  />
+
                 </Paper>
               </>
             )}
@@ -7082,7 +7065,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               label={`Todas (${detail.items?.length || 0})`}
                               color={activityOriginFilter === 'all' ? 'primary' : 'default'}
                               variant={activityOriginFilter === 'all' ? 'filled' : 'outlined'}
-                              onClick={() => { setActivityOriginFilter('all'); setTab4Page(0); }}
+                              onClick={() => { setActivityOriginFilter('all');  }}
                               sx={{ fontWeight: 800, cursor: 'pointer', height: 24, fontSize: 11 }}
                             />
                             <Chip
@@ -7090,14 +7073,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               label={`Institucionales (${(detail.items?.length || 0) - pmItemsCount})`}
                               color={activityOriginFilter === 'plan_accion' ? 'primary' : 'default'}
                               variant={activityOriginFilter === 'plan_accion' ? 'filled' : 'outlined'}
-                              onClick={() => { setActivityOriginFilter('plan_accion'); setTab4Page(0); }}
+                              onClick={() => { setActivityOriginFilter('plan_accion');  }}
                               sx={{ fontWeight: 800, cursor: 'pointer', height: 24, fontSize: 11 }}
                             />
                             <Chip
                               size="small"
                               icon={<TrendingUp sx={{ fontSize: '13px !important', color: activityOriginFilter === 'plan_mejoramiento' ? '#ffffff !important' : '#c2410c !important' }} />}
                               label={`Plan de Mejoramiento (${pmItemsCount})`}
-                              onClick={() => { setActivityOriginFilter('plan_mejoramiento'); setTab4Page(0); }}
+                              onClick={() => { setActivityOriginFilter('plan_mejoramiento');  }}
                               sx={{
                                 fontWeight: 900,
                                 cursor: 'pointer',
@@ -7141,7 +7124,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                     </Box>
                   )}
                   <TableContainer sx={{ maxHeight: 500, border: '1px solid #e2e8f0', borderRadius: 2, overflowX: 'auto' }}>
-                    <Table stickyHeader size="small" sx={{ minWidth: 1020 }}>
+                    <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1020 }}>
                       <TableHead sx={{ '& .MuiTableCell-head': { borderRight: '1px solid rgba(255,255,255,0.35)' }, '& .MuiTableCell-head:last-child': { borderRight: 0 } }}>
                         <TableRow>
                           <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 800, color: '#ffffff', width: 95, py: 1.2, px: 1, fontSize: 11.5 }}>
@@ -7207,7 +7190,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                             </TableCell>
                           </TableRow>
                         ) : (
-                          tab4FilteredItems.slice(tab4Page * tab4RowsPerPage, tab4Page * tab4RowsPerPage + tab4RowsPerPage).map((it, idx) => {
+                          tab4FilteredItems.map((it, idx) => {
                             const evidences = it.evidence || [];
                             const indicators = getActiveIndicators(it);
                             const indCount = indicators.length;
@@ -7226,6 +7209,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               return (
                                 <TableRow
                                   key={`${it.id}-${ind.kind}-${indIdx}`}
+                                  {...activitySelection.rowProps(it.id)}
                                   hover
                                   sx={{
                                     '&:hover': { bgcolor: '#f1f5f9' },
@@ -7371,12 +7355,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                         />
                                       </Box>
                                     )}
-                                    <Typography sx={{ fontSize: 12, fontWeight: 600, color: '#334155', lineHeight: 1.3 }}>
-                                      {ind.indicator}
-                                    </Typography>
-                                    <Typography sx={{ fontSize: 11.5, color: '#059669', fontWeight: 700, mt: 0.3 }}>
-                                      Meta: {ind.target}
-                                    </Typography>
+                                    <ActivityTableText lines={2} value={ind.indicator} label={`${it.code} · ${ind.shortLabel}`} sx={{ fontSize: 12, fontWeight: 600, color: '#334155' }} />
+                                    <ActivityTableText lines={2} value={`Meta: ${ind.target}`} label={`${it.code} · Meta`} sx={{ fontSize: 11.5, color: '#059669', fontWeight: 700, mt: 0.3 }} />
                                   </TableCell>
 
                                   {/* Plazo */}
@@ -7638,26 +7618,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                     </TableBody>
                     </Table>
                   </TableContainer>
-                  <TablePagination
-                    component="div"
-                    count={tab4FilteredItems.length}
-                    page={tab4Page}
-                    onPageChange={(_, newPage) => setTab4Page(newPage)}
-                    rowsPerPage={tab4RowsPerPage}
-                    onRowsPerPageChange={(e) => {
-                      setTab4RowsPerPage(parseInt(e.target.value, 10));
-                      setTab4Page(0);
-                    }}
-                    rowsPerPageOptions={[5, 10, 20, 50]}
-                    labelRowsPerPage="Filas por página:"
-                    labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`}
-                    sx={{
-                      borderTop: '1px solid #e2e8f0',
-                      bgcolor: '#ffffff',
-                      '.MuiTablePagination-toolbar': { minHeight: 48, px: 2 },
-                      '.MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows': { fontSize: 12.5, fontWeight: 700, color: '#475569' }
-                    }}
-                  />
+
                 </Paper>
               </Stack>
             )}
@@ -7952,7 +7913,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 <Stack spacing={0.75}>
                   {evaluatingItem.evidence.map((ev) => {
                     const desc = String(ev.description || '').toLowerCase();
-                    const kindBadge = desc.includes('[resultado]') ? 'Resultado' : (desc.includes('[logro]') ? 'Logro' : (desc.includes('[impacto]') ? 'Impacto' : null));
+                    const kindBadge = desc.includes('[resultado]') ? 'Gestión' : (desc.includes('[logro]') ? 'Logro' : (desc.includes('[impacto]') ? 'Impacto' : null));
                     return (
                       <Stack key={ev.id} direction="row" justifyContent="space-between" alignItems="center" sx={{ bgcolor: '#ffffff', p: 0.75, borderRadius: 1.5, border: '1px solid #dcfce7' }}>
                         <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0, flex: 1 }}>

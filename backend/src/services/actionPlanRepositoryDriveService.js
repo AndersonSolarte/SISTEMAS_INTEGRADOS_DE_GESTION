@@ -166,11 +166,11 @@ const driveEscape = (value) => String(value).replace(/'/g, "\\'");
 const contentHash = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 const officialIndicatorValues = item => {
   const indicators = getActiveIndicators(item).filter(indicator => indicator.kind !== 'principal');
-  if (!indicators.length) return { tipo_indicador: item.indicator_type, indicador: item.indicator, meta: item.target };
+  if (!indicators.length) return { tipo_indicador: /^(resultado)$/i.test(item.indicator_type || '') ? 'Gestión' : item.indicator_type, indicador: item.indicator, meta: item.target };
   return {
     tipo_indicador: indicators.map(indicator => indicator.shortLabel).join('\n\n'),
-    indicador: indicators.map(indicator => item.custom_values?.[`indicador${indicator.shortLabel}`] ?? indicator.indicator).join('\n\n'),
-    meta: indicators.map(indicator => item.custom_values?.[`meta${indicator.shortLabel}`] ?? indicator.target).join('\n\n')
+    indicador: indicators.map(indicator => item.custom_values?.[`indicador${indicator.kind === 'resultado' ? 'Resultado' : indicator.shortLabel}`] ?? indicator.indicator).join('\n\n'),
+    meta: indicators.map(indicator => item.custom_values?.[`meta${indicator.kind === 'resultado' ? 'Resultado' : indicator.shortLabel}`] ?? indicator.target).join('\n\n')
   };
 };
 const repositoryPropertyValue = (key) => {

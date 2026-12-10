@@ -2627,7 +2627,7 @@ const generateMinuteSummary = wrap(async (req, res) => {
   const activities = (actionPlan.items || []).map((item) => ({
     codigo: item.code,
     actividad: item.activity,
-    tipo_indicador: item.indicator_type || '',
+    tipo_indicador: /^resultado$/i.test(item.indicator_type || '') ? 'Gestión' : (item.indicator_type || ''),
     indicador: item.indicator || '',
     meta: item.target || '',
     fecha_inicio: item.starts_on || '',

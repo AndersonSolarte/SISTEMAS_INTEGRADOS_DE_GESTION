@@ -78,8 +78,8 @@ const columnsFor = ({ fields }) => {
 
     if (field.key === 'indicadores_metas' || field.data_type === 'indicators_group' || field.validation_rules?.preset === 'indicators') {
       cols.push(
-        { key: 'indicadorResultado', label: 'Indicador de Resultado', type: 'long_text', required: false },
-        { key: 'metaResultado', label: 'Meta de Resultado', type: 'text', required: false },
+        { key: 'indicadorResultado', label: 'Indicador de Gestión', type: 'long_text', required: false },
+        { key: 'metaResultado', label: 'Meta de Gestión', type: 'text', required: false },
         { key: 'indicadorLogro', label: 'Indicador de Logro', type: 'long_text', required: false },
         { key: 'metaLogro', label: 'Meta de Logro', type: 'text', required: false },
         { key: 'indicadorImpacto', label: 'Indicador de Impacto', type: 'long_text', required: false },

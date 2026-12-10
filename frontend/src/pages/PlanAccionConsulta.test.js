@@ -12,6 +12,19 @@ const plans = ['a', 'b'].map((id, i) => ({ id, code: `2026-R${i + 1}`, title: `P
   term: { year: 2026, status: 'active', starts_on: '2000-01-01', ends_on: '2099-12-31', monitoringPeriods: [] },
   organizationalUnit: { name: `Dependencia ${id}` }, items: [], meetings: [], metadata: {} }));
 const show = (path = '/dashboard/plan-accion-mi-plan') => render(<MemoryRouter initialEntries={[path]}><PlanAccionConsulta /></MemoryRouter>);
+
+test('lists every activity without pagination and keeps the clicked row selected', async () => {
+  const items = Array.from({ length: 12 }, (_, index) => ({ id: `activity-${index}`, code: `2026-R1-${index + 1}`, activity: `Actividad completa ${index + 1}`, indicator: 'Indicador', target: '100%', custom_values: {} }));
+  render(<MemoryRouter><PlanAccionConsulta readOnly initialPlanData={{ ...plans[0], status: 'closed', items }} /></MemoryRouter>);
+  expect(await screen.findByText('Actividad completa 12')).toBeTruthy();
+  expect(screen.queryByText('Filas por página:')).toBeNull();
+  const row = screen.getByText('Actividad completa 1').closest('tr');
+  fireEvent.click(row);
+  fireEvent.mouseLeave(row);
+  expect(row).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByText('Actividad completa 12').closest('tr'));
+  expect(row).toHaveAttribute('aria-selected', 'false');
+});
 beforeEach(() => { strategicPlanningService.getMyActionPlans.mockResolvedValue({ data: plans }); });
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
 test('shows both plans and allows returning to the list after opening one', async () => {

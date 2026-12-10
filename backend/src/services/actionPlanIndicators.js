@@ -1,3 +1,5 @@
+const indicatorTypeLabel = value => /^(resultado|gesti[oó]n)$/i.test(String(value || '').trim()) ? 'Gestión' : value;
+
 const getActiveIndicators = (item = {}) => {
   const custom = item.custom_values || {};
   const active = [];
@@ -12,7 +14,7 @@ const getActiveIndicators = (item = {}) => {
 
   if (hasStructuredConfig) {
     const kinds = [
-      { kind: 'resultado', shortLabel: 'Resultado', label: 'Indicador de resultado', indKey: 'indicadorResultado', metaKey: 'metaResultado', activeKey: 'indicadorResultadoActivo', color: '#2563eb', badgeBg: '#eff6ff', borderColor: '#bfdbfe' },
+      { kind: 'resultado', shortLabel: 'Gestión', label: 'Indicador de gestión', indKey: 'indicadorResultado', metaKey: 'metaResultado', activeKey: 'indicadorResultadoActivo', color: '#2563eb', badgeBg: '#eff6ff', borderColor: '#bfdbfe' },
       { kind: 'logro', shortLabel: 'Logro', label: 'Indicador de logro', indKey: 'indicadorLogro', metaKey: 'metaLogro', activeKey: 'indicadorLogroActivo', color: '#0d9488', badgeBg: '#f0fdfa', borderColor: '#99f6e4' },
       { kind: 'impacto', shortLabel: 'Impacto', label: 'Indicador de impacto', indKey: 'indicadorImpacto', metaKey: 'metaImpacto', activeKey: 'indicadorImpactoActivo', color: '#7c3aed', badgeBg: '#f5f3ff', borderColor: '#ddd6fe' }
     ];
@@ -49,8 +51,8 @@ const getActiveIndicators = (item = {}) => {
     const mainTarget = String(item.target || custom.target || '').trim();
     active.push({
       kind: 'principal',
-      shortLabel: item.indicator_type || custom.indicator_type || 'Indicador',
-      label: item.indicator_type || custom.indicator_type || 'Indicador',
+      shortLabel: indicatorTypeLabel(item.indicator_type || custom.indicator_type || 'Indicador'),
+      label: indicatorTypeLabel(item.indicator_type || custom.indicator_type || 'Indicador'),
       indicator: mainInd || 'Sin indicador',
       target: mainTarget || '100%',
       color: '#059669',

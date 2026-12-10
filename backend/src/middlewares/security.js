@@ -188,6 +188,21 @@ const sqlInjectionGuard = (req, res, next) => {
     { source: 'body', value: req.body }
   ];
   const maxFieldLength = Number(process.env.REQUEST_MAX_FIELD_LENGTH || 8000);
+  // Generated action-plan minutes contain HTML paragraphs for every activity.
+  // Keep the ordinary field limit; allow bounded document text only on the
+  // specific write routes and fields used by these minutes.
+  const requestUrl = String(req.originalUrl || '');
+  const isStrategicMeetingWrite = (req.method === 'POST' && /^\/api\/strategic-planning\/action-plans\/[^/?]+\/meetings\/?(?:\?|$)/i.test(requestUrl))
+    || (req.method === 'PUT' && /^\/api\/strategic-planning\/meetings\/[^/?]+\/?(?:\?|$)/i.test(requestUrl));
+  const isStrategicMinuteWrite = req.method === 'POST'
+    && /^\/api\/strategic-planning\/meetings\/[^/?]+\/minutes\/?(?:\?|$)/i.test(requestUrl);
+  const isSharedStrategicDraftWrite = req.method === 'PATCH'
+    && /^\/api\/meeting-minutes\/action-plan-drafts\/[^/?]+\/?(?:\?|$)/i.test(requestUrl);
+  const strategicDocumentField = (fieldPath) =>
+    (isStrategicMeetingWrite && /^body\.(?:objective|development|conclusions|participants_text|commitments\[\d+\](?:\.description)?)$/.test(fieldPath))
+    || (isStrategicMinuteWrite && /^body\.content\.(?:objetivo|desarrollo|conclusiones)(?:\[\d+\])?$/.test(fieldPath))
+    || (isSharedStrategicDraftWrite && /^body\.changes\.(?:objective|development|commitments\[\d+\](?:\.description)?)$/.test(fieldPath));
+  const strategicDocumentLimit = 512 * 1024;
   const authTokenLimits = new Map([
     ['body.credential', 8192],
     ['body.turnstileToken', 4096]
@@ -263,10 +278,11 @@ const sqlInjectionGuard = (req, res, next) => {
       })();
       const compact = decoded.replace(/\s+/g, ' ').trim();
 
-      if (compact.length > maxFieldLength) {
+      const isStrategicDocument = source === 'body' && strategicDocumentField(currentPath);
+      if (isStrategicDocument ? Buffer.byteLength(value, 'utf8') > strategicDocumentLimit : compact.length > maxFieldLength) {
         return res.status(413).json({
           success: false,
-          message: 'Campo de solicitud demasiado grande'
+          message: isStrategicDocument ? 'El contenido de este campo del acta supera el límite de 512 KB. Divida el contenido en secciones más breves.' : 'Campo de solicitud demasiado grande'
         });
       }
 

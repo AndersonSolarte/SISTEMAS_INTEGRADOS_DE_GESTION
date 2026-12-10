@@ -45,7 +45,7 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
   const [anchor, setAnchor] = useState(null);
 
   const kinds = [
-    { key: 'resultado', label: 'Indicador de resultado', short: 'Resultado', field: 'indicadorResultado', target: 'metaResultado', active: 'indicadorResultadoActivo', color: '#285bc0' },
+    { key: 'resultado', label: 'Indicador de gestión', short: 'Gestión', field: 'indicadorResultado', target: 'metaResultado', active: 'indicadorResultadoActivo', color: '#285bc0' },
     { key: 'logro', label: 'Indicador de logro', short: 'Logro', field: 'indicadorLogro', target: 'metaLogro', active: 'indicadorLogroActivo', color: '#147a73' },
     { key: 'impacto', label: 'Indicador de impacto', short: 'Impacto', field: 'indicadorImpacto', target: 'metaImpacto', active: 'indicadorImpactoActivo', color: '#7650a6' }
   ];
@@ -161,9 +161,9 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
             <Box sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minWidth: 0 }}>
             {renderPrevious?.(k.field)}
             <TextField
-              label={`Indicador de ${k.key}`}
+              label={`Indicador de ${k.key === 'resultado' ? 'gestión' : k.key}`}
               inputProps={{ spellCheck: true, lang: 'es-CO' }}
-              placeholder={`Redactar indicador de ${k.key}...`}
+              placeholder={`Redactar indicador de ${k.key === 'resultado' ? 'gestión' : k.key}...`}
               fullWidth
               size="small"
               multiline
@@ -181,9 +181,9 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
             <Box sx={{ gridColumn: { xs: '1', sm: 'auto' }, minWidth: 0 }}>
             {renderPrevious?.(k.target)}
             <TextField
-              label={`Meta de ${k.key}`}
+              label={`Meta de ${k.key === 'resultado' ? 'gestión' : k.key}`}
               inputProps={{ spellCheck: true, lang: 'es-CO' }}
-              placeholder={`Redactar meta de ${k.key}...`}
+              placeholder={`Redactar meta de ${k.key === 'resultado' ? 'gestión' : k.key}...`}
               fullWidth
               size="small"
               multiline
@@ -198,12 +198,12 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
               sx={{ ...inputStyle, gridColumn: { xs: '1', sm: 'auto' } }}
             />
             </Box>
-            <Tooltip title={`Quitar indicador de ${k.key}`}>
+            <Tooltip title={`Quitar indicador de ${k.key === 'resultado' ? 'gestión' : k.key}`}>
               <span>
                 <IconButton
                   size="small"
                   disabled={disabled}
-                  aria-label={`Quitar indicador de ${k.key}`}
+                  aria-label={`Quitar indicador de ${k.key === 'resultado' ? 'gestión' : k.key}`}
                   onClick={() => handleDeactivate(k)}
                   sx={{
                     color: '#94a3b8',
@@ -223,7 +223,7 @@ export default function ActionPlanIndicatorFields({ field, values = {}, onChange
       {activeCount === 0 && (
         <Box sx={{ p: 2.5, textAlign: 'center', color: '#94a3b8', bgcolor: '#fafbfd' }}>
           <Typography variant="body2" sx={{ fontSize: 13, fontStyle: 'italic' }}>
-            No hay indicadores agregados aún. Pulse "+ Agregar indicador" para añadir Indicador de resultado, logro o impacto.
+            No hay indicadores agregados aún. Pulse "+ Agregar indicador" para añadir Indicador de gestión, logro o impacto.
           </Typography>
         </Box>
       )}

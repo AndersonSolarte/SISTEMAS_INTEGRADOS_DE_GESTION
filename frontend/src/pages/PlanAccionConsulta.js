@@ -1,3 +1,5 @@
+import ActivityTableText from '../components/ActivityTableText';
+import useActivityTableSelection, { compactActivityTableSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { chatChannelMessages, planningChatPeers } from '../utils/actionPlanChatChannels';
 import AdminActionPlanChatRecipient from '../components/AdminActionPlanChatRecipient';
@@ -191,17 +193,12 @@ export default function PlanAccionConsulta({
   const [activitySearch, setActivitySearch] = useState('');
   const [activityOriginFilter, setActivityOriginFilter] = useState('all');
 
-  // Paginación de tablas (5 por defecto, con opciones 5, 10, 20, 50)
-  const [respPage, setRespPage] = useState(0);
-  const [respRowsPerPage, setRespRowsPerPage] = useState(5);
-  const [coRespPage, setCoRespPage] = useState(0);
-  const [coRespRowsPerPage, setCoRespRowsPerPage] = useState(5);
+  // Selección persistente por plan; solo las actas conservan paginación.
+  const activitySelection = useActivityTableSelection(selectedPlan?.id);
   const [actasPage, setActasPage] = useState(0);
   const [actasRowsPerPage, setActasRowsPerPage] = useState(5);
 
   useEffect(() => {
-    setRespPage(0);
-    setCoRespPage(0);
     setActasPage(0);
   }, [activitySearch, activityOriginFilter]);
 
@@ -341,7 +338,7 @@ export default function PlanAccionConsulta({
     preferPlanListRef.current = false;
     requestedPlanRef.current = String(plan.id);
     setSelectedPlan(plan);
-    setActivitySearch(''); setRespPage(0); setCoRespPage(0);
+    setActivitySearch('');
     setLeaderChatModalOpen(false);
     const next = new URLSearchParams(searchParams);
     next.set('planId', plan.id); next.delete('openChat');
@@ -366,6 +363,7 @@ export default function PlanAccionConsulta({
 
   // Abrir modal de seguimiento / radicación para un ítem
   const handleOpenMonitoringModal = (item, targetKind = null) => {
+    activitySelection.select(item.id);
     setTargetItem(item);
     const periodsList = [...(selectedPlan?.term?.monitoringPeriods || [])].sort((a, b) => (a.position || 0) - (b.position || 0));
 
@@ -1877,7 +1875,7 @@ export default function PlanAccionConsulta({
                     label={`Todas (${selectedPlan?.items?.length || 0})`}
                     color={activityOriginFilter === 'all' ? 'primary' : 'default'}
                     variant={activityOriginFilter === 'all' ? 'filled' : 'outlined'}
-                    onClick={() => { setActivityOriginFilter('all'); setRespPage(0); }}
+                    onClick={() => { setActivityOriginFilter('all');  }}
                     sx={{ fontWeight: 800, cursor: 'pointer', height: 26, fontSize: 11 }}
                   />
                   <Chip
@@ -1885,14 +1883,14 @@ export default function PlanAccionConsulta({
                     label={`Institucionales (${(selectedPlan?.items?.length || 0) - pmItemsCount})`}
                     color={activityOriginFilter === 'plan_accion' ? 'primary' : 'default'}
                     variant={activityOriginFilter === 'plan_accion' ? 'filled' : 'outlined'}
-                    onClick={() => { setActivityOriginFilter('plan_accion'); setRespPage(0); }}
+                    onClick={() => { setActivityOriginFilter('plan_accion');  }}
                     sx={{ fontWeight: 800, cursor: 'pointer', height: 26, fontSize: 11 }}
                   />
                   <Chip
                     size="small"
                     icon={<TrendingUpIcon sx={{ fontSize: '13px !important', color: activityOriginFilter === 'plan_mejoramiento' ? '#ffffff !important' : '#c2410c !important' }} />}
                     label={`Plan de Mejoramiento (${pmItemsCount})`}
-                    onClick={() => { setActivityOriginFilter('plan_mejoramiento'); setRespPage(0); }}
+                    onClick={() => { setActivityOriginFilter('plan_mejoramiento');  }}
                     sx={{
                       fontWeight: 900,
                       cursor: 'pointer',
@@ -2128,7 +2126,7 @@ export default function PlanAccionConsulta({
         ) : activityViewTab === 'responsible' ? (
           <>
           <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
-          <Table stickyHeader size="small" sx={{ minWidth: 1040 }}>
+          <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1040 }}>
             <TableHead>
               <TableRow>
                 <TableCell align="center" sx={{ bgcolor: '#2f5597', fontWeight: 900, color: '#ffffff', width: 55, py: 1.2, px: 0.5, fontSize: 11.5, borderRight: '1px solid #ffffff' }}>
@@ -2198,7 +2196,7 @@ export default function PlanAccionConsulta({
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredItems.slice(respPage * respRowsPerPage, respPage * respRowsPerPage + respRowsPerPage).map((it, idx) => {
+                filteredItems.map((it, idx) => {
                   const evidences = it.evidence || [];
                   const indicators = getActiveIndicators(it);
                   const indCount = indicators.length;
@@ -2218,6 +2216,7 @@ export default function PlanAccionConsulta({
                     return (
                       <TableRow
                         key={`${it.id}-${ind.kind}-${indIdx}`}
+                        {...activitySelection.rowProps(it.id)}
                         hover
                         sx={{
                           '&:hover': { bgcolor: '#f1f5f9' },
@@ -2240,7 +2239,7 @@ export default function PlanAccionConsulta({
                               width: 55
                             }}
                           >
-                            {respPage * respRowsPerPage + idx + 1}
+                            {idx + 1}
                           </TableCell>
                         )}
 
@@ -2391,12 +2390,8 @@ export default function PlanAccionConsulta({
                               />
                             </Box>
                           )}
-                          <Typography sx={{ fontSize: 11.5, fontWeight: 600, color: '#334155', lineHeight: 1.25 }}>
-                            {ind.indicator}
-                          </Typography>
-                          <Typography sx={{ fontSize: 11, color: '#059669', fontWeight: 700, mt: 0.2 }}>
-                            Meta: {ind.target}
-                          </Typography>
+                          <ActivityTableText lines={2} value={ind.indicator} label={`${it.code} · ${ind.shortLabel}`} sx={{ fontSize: 11.5, fontWeight: 600, color: '#334155' }} />
+                          <ActivityTableText lines={2} value={`Meta: ${ind.target}`} label={`${it.code} · Meta`} sx={{ fontSize: 11, color: '#059669', fontWeight: 700, mt: 0.2 }} />
                         </TableCell>
 
                         {/* Plazo (Fechas) */}
@@ -2672,32 +2667,13 @@ export default function PlanAccionConsulta({
             </TableBody>
           </Table>
         </TableContainer>
-        <TablePagination
-          component="div"
-          count={filteredItems.length}
-          page={respPage}
-          onPageChange={(_, newPage) => setRespPage(newPage)}
-          rowsPerPage={respRowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setRespRowsPerPage(parseInt(e.target.value, 10));
-            setRespPage(0);
-          }}
-          rowsPerPageOptions={[5, 10, 20, 50]}
-          labelRowsPerPage="Filas por página:"
-          labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`}
-          sx={{
-            borderTop: '1px solid #e2e8f0',
-            bgcolor: '#ffffff',
-            '.MuiTablePagination-toolbar': { minHeight: 48, px: 2 },
-            '.MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows': { fontSize: 12.5, fontWeight: 700, color: '#475569' }
-          }}
-        />
+
         </>
         ) : (
           /* TABLA DE ACTIVIDADES EN CORRESPONSABILIDAD */
           <>
           <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
-            <Table stickyHeader size="small" sx={{ minWidth: 1040 }}>
+            <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1040 }}>
               <TableHead>
                 <TableRow>
                   <TableCell align="center" sx={{ bgcolor: '#78350f', fontWeight: 900, color: '#ffffff', width: 55, py: 1.2, px: 0.5, fontSize: 11.5, borderRight: '1px solid #ffffff' }}>
@@ -2776,7 +2752,7 @@ export default function PlanAccionConsulta({
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredCoItems.slice(coRespPage * coRespRowsPerPage, coRespPage * coRespRowsPerPage + coRespRowsPerPage).map((it, idx) => {
+                  filteredCoItems.map((it, idx) => {
                     const evidences = it.evidence || [];
                     const validResults = (it.monitoringResults || []).filter(
                       (r) => r.physical_progress !== null && r.physical_progress !== undefined && !isNaN(Number(r.physical_progress))
@@ -2792,6 +2768,7 @@ export default function PlanAccionConsulta({
                     return (
                       <TableRow
                         key={it.id}
+                        {...activitySelection.rowProps(it.id)}
                         hover
                         sx={{
                           '&:hover': { bgcolor: '#fffbeb' },
@@ -2800,7 +2777,7 @@ export default function PlanAccionConsulta({
                       >
                         {/* NO. */}
                         <TableCell align="center" sx={{ bgcolor: '#fef3c7', fontWeight: 900, color: '#78350f', fontSize: 12, borderRight: '1px solid #fde68a', verticalAlign: 'middle', width: 55 }}>
-                          {coRespPage * coRespRowsPerPage + idx + 1}
+                          {idx + 1}
                         </TableCell>
 
                         {/* Código */}
@@ -3092,26 +3069,7 @@ export default function PlanAccionConsulta({
               </TableBody>
             </Table>
           </TableContainer>
-          <TablePagination
-            component="div"
-            count={filteredCoItems.length}
-            page={coRespPage}
-            onPageChange={(_, newPage) => setCoRespPage(newPage)}
-            rowsPerPage={coRespRowsPerPage}
-            onRowsPerPageChange={(e) => {
-              setCoRespRowsPerPage(parseInt(e.target.value, 10));
-              setCoRespPage(0);
-            }}
-            rowsPerPageOptions={[5, 10, 20, 50]}
-            labelRowsPerPage="Filas por página:"
-            labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`}
-            sx={{
-              borderTop: '1px solid #e2e8f0',
-              bgcolor: '#ffffff',
-              '.MuiTablePagination-toolbar': { minHeight: 48, px: 2 },
-              '.MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows': { fontSize: 12.5, fontWeight: 700, color: '#475569' }
-            }}
-          />
+
           </>
         )}
       </Paper>

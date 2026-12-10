@@ -7,8 +7,8 @@ import ActivityPreviousValue from './ActivityPreviousValue';
 test('previous indicator and target appear directly above their editable inputs', () => {
   render(<ActionPlanIndicatorFields values={{ indicadorResultado: 'Nuevo indicador', metaResultado: '20' }}
     renderPrevious={key => <ActivityPreviousValue change={key === 'indicadorResultado' ? { before: 'Anterior indicador' } : key === 'metaResultado' ? { before: '10' } : null} />} />);
-  const indicator = screen.getByRole('textbox', { name: 'Indicador de resultado' });
-  const target = screen.getByRole('textbox', { name: 'Meta de resultado' });
+  const indicator = screen.getByRole('textbox', { name: 'Indicador de gestión' });
+  const target = screen.getByRole('textbox', { name: 'Meta de gestión' });
   expect(indicator).toHaveValue('Nuevo indicador');
   expect(target).toHaveValue('20');
   expect(indicator).not.toBeDisabled();
@@ -35,7 +35,7 @@ function Form({ initial = {} }) {
 
 test('ActionPlanIndicatorFields renders result, achievement, and impact without date fields', () => {
   render(<Form />);
-  const result = screen.getByRole('textbox', { name: 'Indicador de resultado' });
+  const result = screen.getByRole('textbox', { name: 'Indicador de gestión' });
   const achievement = screen.getByRole('textbox', { name: 'Indicador de logro' });
   const impact = screen.getByRole('textbox', { name: 'Indicador de impacto' });
 
@@ -57,7 +57,7 @@ test('ActionPlanIndicatorFields renders result, achievement, and impact without 
 
 test('allows editing targets independently', () => {
   render(<Form />);
-  const metaRes = screen.getByRole('textbox', { name: 'Meta de resultado' });
+  const metaRes = screen.getByRole('textbox', { name: 'Meta de gestión' });
   const metaLog = screen.getByRole('textbox', { name: 'Meta de logro' });
   const metaImp = screen.getByRole('textbox', { name: 'Meta de impacto' });
 
@@ -82,11 +82,11 @@ test('resolveIndicatorValues handles legacy indicator and target fields', () => 
 
 test('allows removing an indicator via the trash button', () => {
   render(<Form initial={{ indicadorResultadoActivo: true, indicadorLogroActivo: false, indicadorImpactoActivo: false }} />);
-  expect(screen.getByRole('textbox', { name: 'Indicador de resultado' })).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Indicador de gestión' })).toBeInTheDocument();
 
-  const removeBtn = screen.getByRole('button', { name: 'Quitar indicador de resultado' });
+  const removeBtn = screen.getByRole('button', { name: 'Quitar indicador de gestión' });
   fireEvent.click(removeBtn);
 
-  expect(screen.queryByRole('textbox', { name: 'Indicador de resultado' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Indicador de gestión' })).not.toBeInTheDocument();
   expect(screen.getByText(/No hay indicadores agregados aún/i)).toBeInTheDocument();
 });

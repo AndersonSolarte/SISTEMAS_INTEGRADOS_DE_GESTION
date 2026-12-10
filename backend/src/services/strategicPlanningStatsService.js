@@ -601,9 +601,9 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
     const typeParts = [];
 
     if (custom.indicadorResultadoActivo || custom.indicadorResultado || custom.metaResultado) {
-      if (custom.indicadorResultado) indParts.push(`Resultado: ${custom.indicadorResultado}`);
-      if (custom.metaResultado) metaParts.push(`Resultado: ${custom.metaResultado}`);
-      typeParts.push('Resultado');
+      if (custom.indicadorResultado) indParts.push(`Gestión: ${custom.indicadorResultado}`);
+      if (custom.metaResultado) metaParts.push(`Gestión: ${custom.metaResultado}`);
+      typeParts.push('Gestión');
       if (custom.indicadorResultado || custom.metaResultado) activeIndicatorsCount++;
     }
     if (custom.indicadorLogroActivo || custom.indicadorLogro || custom.metaLogro) {
@@ -627,7 +627,7 @@ const getPlanStatistics = async ({ planId = null, termId = null, year = null, ca
 
     const rowIndicator = indParts.length ? indParts.join(' | ') : (legacyIndText || '—');
     const rowMeta = metaParts.length ? metaParts.join(' | ') : (item.target || custom.target || '—');
-    const rowTipoIndicador = typeParts.length ? typeParts.join(', ') : (item.indicator_type || custom.indicator_type || '—');
+    const rowTipoIndicador = typeParts.length ? typeParts.join(', ') : (/^(resultado)$/i.test(item.indicator_type || custom.indicator_type || '') ? 'Gestión' : (item.indicator_type || custom.indicator_type || '—'));
 
     // Agrupar en Objetivos -> Lineamientos
     if (!objectivesMap.has(objName)) {
