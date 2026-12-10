@@ -35,7 +35,7 @@ test('missing first-cut data is not silently converted to zero or declared compl
   assert.equal(record.accumulated_progress, 100);
   assert.deepEqual(record.missing_cuts, ['S1']);
   const summary = monitoringSummary(context, [incomplete], periods[1], 'monitoring_s2', null, periods);
-  assert.match(summary.development, /Falta registrar la valoración de S1/);
+  assert.match(summary.development, /La valoración del primer seguimiento se encuentra pendiente de registro/);
   assert.doesNotMatch(summary.conclusions, /Alcanzan o superan/);
   const legacy = { ...item(null, null), monitoringResults: [], custom_values: { progress_s1: 40, progress_s2: 60, observations_s2: 'Cierre importado' } };
   assert.equal(monitoringRecords([legacy], periods[1], 'monitoring_s2', periods)[0].accumulated_progress, 100);
@@ -103,6 +103,21 @@ test('two registered zero cuts produce a concise non-execution balance; missing 
   for (const values of [[null, 0], [0, null], [null, null]]) {
     const pending = monitoringSummary(context, [item(...values)], periods[1], 'monitoring_s2', null, periods);
     assert.doesNotMatch(pending.development, /actividad no fue ejecutada/);
-    assert.match(pending.development, /Falta registrar la valoración/);
+    assert.match(pending.development, /pendientes? de registro/);
   }
+});
+
+test('pending-cut wording is precise and retains only the observations of the minute being generated', () => {
+  const firstPending = monitoringSummary(context, [item(null, 1)], periods[1], 'monitoring_s2', null, periods);
+  assert.match(firstPending.development, /avance general registrado a la fecha es del 1%/);
+  assert.match(firstPending.development, /La valoración del primer seguimiento se encuentra pendiente de registro/);
+  assert.doesNotMatch(firstPending.development, /no se asume|no se emite|NO INCLUIR OBSERVACION S1/);
+  assert.match(firstPending.development, /Observación de cierre S2/);
+  const secondPending = monitoringSummary(context, [item(30, null)], periods[1], 'monitoring_s2', null, periods);
+  assert.match(secondPending.development, /La valoración del segundo seguimiento se encuentra pendiente de registro/);
+  const bothPending = monitoringSummary(context, [item(null, null)], periods[1], 'monitoring_s2', null, periods);
+  assert.match(bothPending.development, /Las valoraciones del primer y segundo seguimiento se encuentran pendientes de registro/);
+  const firstMinute = monitoringSummary(context, [item(null, 1)], periods[0], 'monitoring_s1', null, periods);
+  assert.match(firstMinute.development, /NO INCLUIR OBSERVACION S1/);
+  assert.doesNotMatch(firstMinute.development, /Observación de cierre S2/);
 });

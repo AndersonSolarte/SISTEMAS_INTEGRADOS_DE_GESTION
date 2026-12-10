@@ -53,7 +53,12 @@ function monitoringSummary(context, items, period, kind, writing = null, periods
   const percent = (value) => value === null ? 'Sin valoración registrada' : `${value}%`;
   const accumulatedAnalysis = (record) => {
     if (record.completion_stage === 's1') return `La actividad alcanzó el 100% de cumplimiento cuantitativo durante el primer seguimiento, con un avance registrado del ${percent(record.s1_progress)}. ${record.s2_progress === null ? 'El cumplimiento registrado en S1 se conserva como antecedente; se encuentra pendiente el registro de la valoración correspondiente al segundo corte.' : record.s2_progress === 0 ? 'Al segundo corte, se mantiene el cumplimiento registrado en el primer seguimiento.' : `Durante el segundo seguimiento se reportó un avance adicional del ${percent(record.s2_progress)}.`} El cumplimiento acumulado registrado corresponde al ${percent(record.accumulated_progress)}.${record.accumulated_progress > 100 ? ' El resultado superior al 100% corresponde a un sobrecumplimiento cuantitativo.' : ''} Las observaciones del segundo seguimiento complementan la valoración de cierre y la revisión de los soportes correspondientes.`;
-    if (record.missing_cuts.length) return `${record.accumulated_progress === null ? 'No hay avances registrados para calcular el acumulado.' : `El acumulado registrado es ${percent(record.accumulated_progress)}.`} Falta registrar la valoración de ${record.missing_cuts.join(' y ')}; no se asume que ese corte tenga un avance de cero ni se emite una conclusión definitiva del cumplimiento anual.`;
+    if (record.missing_cuts.length) {
+      const pending = record.missing_cuts.length === 2
+        ? 'Las valoraciones del primer y segundo seguimiento se encuentran pendientes de registro.'
+        : `La valoración del ${record.missing_cuts[0] === 'S1' ? 'primer' : 'segundo'} seguimiento se encuentra pendiente de registro.`;
+      return `${record.accumulated_progress === null ? '' : `El avance general registrado a la fecha es del ${percent(record.accumulated_progress)}. `}${pending} La consolidación del avance general se completará con el registro de las valoraciones pendientes.`;
+    }
     if (record.s1_progress === 0 && record.s2_progress === 0) return 'Al cierre del segundo seguimiento, la actividad no fue ejecutada y no se alcanzó el cumplimiento previsto.';
     if (record.s2_progress === 0) return `Al cierre del segundo seguimiento, la actividad presenta un avance general del ${percent(record.accumulated_progress)}, resultado de la sumatoria de los avances registrados en el primer y segundo periodo académico.`;
     const outcome = record.accumulated_progress >= 100
@@ -75,7 +80,7 @@ function monitoringSummary(context, items, period, kind, writing = null, periods
             : `Al cierre del primer seguimiento, la actividad presenta un avance reportado del ${percent(record.progress)}. Su ejecución continúa en proceso, de acuerdo con la programación y las observaciones registradas para el corte.`) : '')
       + (slot === 2 ? paragraph('Balance acumulado:', accumulatedAnalysis(record)) : '')
       + paragraph('Análisis del seguimiento:', analysis || (record.progress === null
-        ? 'No se dispone de una valoración registrada para este corte; se requiere completar el reporte antes de emitir una conclusión sobre su avance.'
+        ? `La valoración del ${slot === 1 ? 'primer' : 'segundo'} seguimiento se encuentra pendiente de registro. El análisis del corte se complementará con dicha valoración y las observaciones correspondientes.`
         : slot === 2 ? 'Revisar las observaciones de cierre en relación con el balance acumulado anterior y verificar los soportes del avance registrado.' : `El avance registrado para el corte S${slot} es ${record.progress}%. ${record.observation ? 'La valoración debe interpretarse junto con las observaciones consignadas.' : 'No se registró una observación que explique este avance; se propone completar su justificación y soporte.'}`));
   });
   const missing = records.filter((entry) => slot === 2 ? entry.missing_cuts.length > 0 : entry.progress === null).map((entry) => entry.code);
