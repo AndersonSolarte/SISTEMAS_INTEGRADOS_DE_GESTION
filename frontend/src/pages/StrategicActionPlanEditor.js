@@ -1,3 +1,4 @@
+import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { actionPlanMinuteRichText } from '../utils/actionPlanMinuteRichText';
 import { ACTION_PLAN_MINUTE_KINDS, actionPlanMinuteKind, actionPlanMinuteConfig } from '../utils/actionPlanMinuteKind';
@@ -3218,8 +3219,11 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       const conclusions = actionPlanMinuteRichText(response.data?.conclusions || '');
       if (!development || !conclusions) throw new Error('No se recibió un resumen completo.');
       setMeeting((previous) => ({ ...previous, objective, development, conclusions }));
-      if (response.data?.writing_mode === 'structured_records') enqueueSnackbar('Se generó una versión estructurada desde los registros; la IA no estuvo disponible. Puede revisar y ajustar el texto.', { variant: 'info' });
-      enqueueSnackbar(`Acta actualizada desde ${response.data?.activities_analyzed || detail.items.length} actividades${audioFile ? ` y soporte de audio (${audioFile.name})` : ''}. Revísela antes de guardar.`, { variant: 'success' });
+      if (response.data?.writing_mode === 'structured_records') {
+        enqueueSnackbar(actionPlanMinuteAiNotice(response.data?.writing_reason), { variant: 'info' });
+      } else {
+        enqueueSnackbar(`Acta actualizada desde ${response.data?.activities_analyzed || detail.items.length} actividades${audioFile ? ` y soporte de audio (${audioFile.name})` : ''}. Revísela antes de guardar.`, { variant: 'success' });
+      }
     } catch (error) {
       enqueueSnackbar(error.response?.data?.message || error.message || 'No fue posible generar el resumen del acta.', { variant: 'error' });
     } finally {

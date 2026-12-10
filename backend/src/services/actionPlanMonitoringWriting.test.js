@@ -35,6 +35,7 @@ test('missing AI or malformed responses return structured, contextual conclusion
     delete process.env.OPENAI_API_KEY;
     const result = await generateMonitoringMinute(input);
     assert.equal(result.writing_mode, 'structured_records');
+    assert.equal(result.writing_reason, 'not_configured');
     assert.match(result.development, /<p><strong>Observaciones S1:/);
     assert.match(result.conclusions, /Se revisaron 1 actividades del corte S1/);
     process.env.OPENAI_API_KEY = 'test-key';
@@ -45,4 +46,34 @@ test('missing AI or malformed responses return structured, contextual conclusion
     global.fetch = async () => { throw new Error('Servicio no disponible'); };
     assert.equal((await generateMonitoringMinute(input)).writing_mode, 'structured_records');
   } finally { global.fetch = originalFetch; if (key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = key; }
+});
+
+test('AI fallback distinguishes credential, quota, configuration and timeout failures without exposing provider details', async () => {
+  const key = process.env.OPENAI_API_KEY, originalFetch = global.fetch;
+  process.env.OPENAI_API_KEY = 'test-key';
+  try {
+    for (const [status, expected] of [[401, 'authentication'], [403, 'authentication'], [429, 'rate_limit'], [400, 'model_configuration'], [404, 'model_configuration'], [503, 'provider_unavailable']]) {
+      global.fetch = async () => ({ ok: false, status, json: async () => ({ error: { message: 'private provider details' } }) });
+      const result = await generateMonitoringMinute(input);
+      assert.equal(result.writing_reason, expected);
+      assert.doesNotMatch(JSON.stringify(result), /private provider details|test-key/);
+    }
+    global.fetch = async () => { throw Object.assign(new Error('private connection detail'), { name: 'AbortError' }); };
+    assert.equal((await generateMonitoringMinute(input)).writing_reason, 'timeout');
+    global.fetch = async () => ({ ok: true, json: async () => ({ status: 'incomplete' }) });
+    assert.equal((await generateMonitoringMinute(input)).writing_reason, 'incomplete_response');
+  } finally { global.fetch = originalFetch; if (key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = key; }
+});
+test('reasoning model requests omit unsupported temperature and reordered complete activities remain usable', async () => {
+  const key = process.env.OPENAI_API_KEY, originalFetch = global.fetch, originalModel = process.env.OPENAI_TEXT_MODEL;
+  process.env.OPENAI_API_KEY = 'test-key'; process.env.OPENAI_TEXT_MODEL = 'gpt-5-mini';
+  global.fetch = async (_url, options) => {
+    assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(options.body), 'temperature'), false);
+    return { ok: true, json: async () => ({ output_text: JSON.stringify({ objective: 'Revisar el corte.', activities: [{ code: 'SECOND', analysis: 'Segundo análisis.' }, { code: input.items[0].code, analysis: 'Primer análisis.' }], conclusions: ['Conclusión.'], commitments: ['Revisar soportes.'] }) }) };
+  };
+  try {
+    const result = await generateMonitoringMinute({ ...input, items: [...input.items, { ...input.items[0], code: 'SECOND' }] });
+    assert.equal(result.writing_mode, 'ai');
+    assert(result.development.indexOf('Primer análisis.') < result.development.indexOf('Segundo análisis.'));
+  } finally { global.fetch = originalFetch; if (key === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = key; if (originalModel === undefined) delete process.env.OPENAI_TEXT_MODEL; else process.env.OPENAI_TEXT_MODEL = originalModel; }
 });

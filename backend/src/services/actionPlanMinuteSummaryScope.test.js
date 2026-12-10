@@ -33,6 +33,9 @@ test('summary endpoint reads only the selected plan and annual cut; client obser
     assert.match(response.data.development, /Corte dos almacenado/);
     assert.doesNotMatch(response.data.development, /Corte uno|Texto ajeno|otro-plan/);
     assert.equal(response.data.monitoring_period_id, 's2');
+    assert.match(response.data.development, /Avance S1:<\/strong> 10%/);
+    assert.match(response.data.development, /Avance S2:<\/strong> 70%/);
+    assert.match(response.data.development, /Cumplimiento acumulado \(S1 \+ S2\):<\/strong> 80%/);
   } finally {
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = originalKey;
     [StrategicActionPlan.findByPk, StrategicMonitoringPeriod.findAll, StrategicAuditEvent.create] = originals;

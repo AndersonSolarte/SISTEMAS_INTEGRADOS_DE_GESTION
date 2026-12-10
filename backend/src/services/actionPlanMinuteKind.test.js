@@ -27,15 +27,17 @@ test('follow-up 1 only includes S1 observations and progress for the selected an
   assert.match(summary.objective, /2027-R76/);
   assert.match(summary.development, /Observación S1/);
   assert.match(summary.development, /35%/);
-  assert.doesNotMatch(summary.development, /Observación S2|65%|Importado/);
+  assert.doesNotMatch(summary.development, /Observación S2|Avance S2:|Importado/);
   assert.equal(summary.monitoring_period_id, 'p1');
 });
-test('follow-up 2 only includes S2 and retains every activity, even beyond the concertation fallback limit', () => {
+test('follow-up 2 includes both progress cuts, only S2 observations, and every activity', () => {
   const items = Array.from({ length: 26 }, (_, i) => ({ ...item, code: `2027-R76-${i + 1}` }));
-  const summary = monitoringSummary(context, items, periods[1], 'monitoring_s2');
+  const summary = monitoringSummary(context, items, periods[1], 'monitoring_s2', null, periods);
   assert.match(summary.development, /Observación S2/);
   assert.match(summary.development, /65%/);
-  assert.doesNotMatch(summary.development, /Observación S1|35%/);
+  assert.match(summary.development, /35%/);
+  assert.match(summary.development, /Cumplimiento acumulado \(S1 \+ S2\):<\/strong> 100%/);
+  assert.doesNotMatch(summary.development, /Observación S1/);
   assert.match(summary.development, /2027-R76-26/);
   assert.equal(summary.activities_analyzed, 26);
 });

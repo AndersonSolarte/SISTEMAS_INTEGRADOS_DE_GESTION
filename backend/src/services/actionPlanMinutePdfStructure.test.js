@@ -51,3 +51,24 @@ test('concertation PDF preserves the overall objective, activity headings, indiv
     assert(nodes.some((node) => node.bold && node.text === 'Compromisos propuestos para validar en la reunión'));
   } finally { PdfPrinter.prototype.createPdfKitDocument = original; }
 });
+
+test('second monitoring PDF presents S1, S2 and total as separate fields and keeps the closing observation', async () => {
+  const periods = [{ id: 's1', code: 'S1' }, { id: 's2', code: 'S2' }];
+  const summary = monitoringSummary({ action_plan: '2028-R76', term: 2028 }, [{ code: '2028-R76-001', activity: 'Actividad', monitoringResults: [
+    { monitoring_period_id: 's1', physical_progress: 50, observations: 'NO COPIAR OBSERVACION ANTERIOR' },
+    { monitoring_period_id: 's2', physical_progress: 50, observations: 'Informe final presentado' }
+  ] }], periods[1], 'monitoring_s2', null, periods);
+  const original = PdfPrinter.prototype.createPdfKitDocument;
+  let definition;
+  PdfPrinter.prototype.createPdfKitDocument = function (value, ...args) { definition = value; return original.call(this, value, ...args); };
+  try {
+    const buffer = await generateStrategicMinutePdf({ minute: { version: 1, content: { objetivo: [summary.objective], desarrollo: [summary.development], conclusiones: [summary.conclusions], participantes: [] } } });
+    assert.equal(buffer.subarray(0, 4).toString(), '%PDF');
+    const json = JSON.stringify(definition);
+    assert.match(json, /Avance S1: 50%/);
+    assert.match(json, /Avance S2: 50%/);
+    assert.match(json, /Cumplimiento acumulado \(S1 \+ S2\): 100%/);
+    assert.match(json, /Informe final presentado/);
+    assert.doesNotMatch(json, /NO COPIAR OBSERVACION ANTERIOR/);
+  } finally { PdfPrinter.prototype.createPdfKitDocument = original; }
+});
