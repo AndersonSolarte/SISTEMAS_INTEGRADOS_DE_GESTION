@@ -241,14 +241,16 @@ const resolveItemMonitoringStatus = (
     };
   }
 
-  if (seguimientosCompletos) {
+  // S2 is the closing cut. A recorded closing valuation finishes the activity
+  // even when S1 was zero or its historical registration is still missing.
+  if (s2Registrado) {
     const faltante = Number(Math.max(0, 100 - avanceTotal).toFixed(2));
     return {
       s1Registrado,
       s2Registrado,
       seguimientosCompletos,
       conNovedad: true,
-      novedadDetalle: `Seguimientos S1 y S2 registrados con avance del ${avanceTotal}% (faltante del ${faltante}% para completar la meta). Planeación y Efectividad puede ajustar o subsanar desde su perfil.`,
+      novedadDetalle: `Segundo seguimiento registrado con avance general del ${avanceTotal}% (faltante del ${faltante}% para completar la meta).${s1Registrado ? '' : ' La valoración del primer seguimiento se encuentra pendiente de registro.'} Planeación y Efectividad puede ajustar o subsanar desde su perfil.`,
       estado: 'Finalizado con novedad'
     };
   }

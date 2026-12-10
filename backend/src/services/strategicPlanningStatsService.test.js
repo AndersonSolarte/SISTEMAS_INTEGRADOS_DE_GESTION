@@ -331,6 +331,32 @@ test('capStatisticalPercent caps overachieved progress at 100 and clamps negativ
   assert.equal(capStatisticalPercent(-5), 0);
 });
 
+test('a recorded S2 closes below-target activities even with zero or missing S1, without treating imported zero placeholders as a closing valuation', () => {
+  const periods = new Map([['p1', { id: 'p1', code: 'S1', position: 1 }], ['p2', { id: 'p2', code: 'S2', position: 2 }]]);
+  for (const total of [0, 50, 80, 99.5]) {
+    const result = resolveItemMonitoringStatus({ current_progress: total, custom_values: {} }, [
+      { monitoring_period_id: 'p1', physical_progress: 0, status: 'imported' },
+      { monitoring_period_id: 'p2', physical_progress: total, status: 'submitted' }
+    ], periods);
+    assert.equal(result.estado, 'Finalizado con novedad');
+    assert.equal(result.s2Registrado, true);
+    assert.equal(result.conNovedad, true);
+    assert.equal(result.s1Registrado, false);
+    assert.equal(result.seguimientosCompletos, false);
+  }
+  const legacy = resolveItemMonitoringStatus({ current_progress: 80, custom_values: { progress_s1: 0, progress_s2: 80 } }, [], periods);
+  assert.equal(legacy.estado, 'Finalizado con novedad');
+  const pending = resolveItemMonitoringStatus({ current_progress: 50, custom_values: {} }, [
+    { monitoring_period_id: 'p1', physical_progress: 50, status: 'submitted' },
+    { monitoring_period_id: 'p2', physical_progress: 0, status: 'imported' }
+  ], periods);
+  assert.equal(pending.estado, 'En ejecución');
+  const completed = resolveItemMonitoringStatus({ current_progress: 100, custom_values: {} }, [
+    { monitoring_period_id: 'p2', physical_progress: 100, status: 'submitted' }
+  ], periods);
+  assert.equal(completed.estado, 'Completado');
+});
+
 test('resolveItemMonitoringProgress recovers legacy clamped >100% period scores from monitoring_indicators while keeping PM items and statistical caps at 100%', () => {
   const periodById = new Map([
     ['p1', { id: 'p1', code: 'S1', position: 1 }],

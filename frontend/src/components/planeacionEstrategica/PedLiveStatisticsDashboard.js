@@ -173,14 +173,15 @@ const resolveRowEstado = (row) => {
   const total = percent(row.avance_total);
   if (total !== null && total >= 100) return 'Completado';
 
+  const cierreRegistrado = row.s2_registrado === true;
   const ambosRegistradosPorCerteza = row.seguimientos_completos === true
     || (row.s1_registrado === true && row.s2_registrado === true);
   const ambosRegistradosSinBandera = row.seguimientos_completos === undefined
     && row.s1_registrado === undefined
-    && (percent(row.avance_ip) || 0) > 0
+    && row.s2_registrado === undefined
     && (percent(row.avance_iip) || 0) > 0;
 
-  if (row.estado === 'Finalizado con novedad' || ambosRegistradosPorCerteza || ambosRegistradosSinBandera) {
+  if (row.estado === 'Finalizado con novedad' || cierreRegistrado || ambosRegistradosPorCerteza || ambosRegistradosSinBandera) {
     return 'Finalizado con novedad';
   }
   if (row.estado === 'Completado' || row.estado === 'En ejecución' || row.estado === 'Sin iniciar') {
@@ -2254,7 +2255,7 @@ function PlanesAccionTab({
                       : { bgcolor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1' };
                 const isExpanded = expandedIds.has(row.id);
                 const gapRemaining = Number(Math.max(0, 100 - total).toFixed(2));
-                const novedadTooltip = row.novedad_detalle || `Seguimientos S1 y S2 registrados con avance del ${formatPercent(total)} (faltante ${formatPercent(gapRemaining)}). Planeación y Efectividad puede ajustar o subsanar desde su perfil.`;
+                const novedadTooltip = row.novedad_detalle || `Segundo seguimiento registrado con avance general del ${formatPercent(total)} (faltante ${formatPercent(gapRemaining)}). Planeación y Efectividad puede ajustar o subsanar desde su perfil.`;
                 const showContextChip = !selectedDependencia || !selectedAnio;
 
                 return (
@@ -2446,7 +2447,7 @@ function PlanesAccionTab({
                               '& .MuiAlert-message': { fontSize: 12, color: '#78350f' }
                             }}
                           >
-                            <strong>Finalizada con novedad:</strong> Se registraron los seguimientos S1 y S2 con un avance total de{' '}
+                            <strong>Finalizada con novedad:</strong> Se registró el segundo seguimiento con un avance general de{' '}
                             <strong>{formatPercent(total)}</strong> (faltante <strong>{formatPercent(gapRemaining)}</strong>). Planeación y Efectividad puede ajustar o subsanar la valoración en cualquier momento desde su perfil.
                           </Alert>
                         )}

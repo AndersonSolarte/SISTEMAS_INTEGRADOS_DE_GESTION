@@ -148,6 +148,26 @@ afterEach(() => {
 
 const kpiCard = (label) => screen.getByText(label).closest('.MuiPaper-root');
 
+test('a recorded second follow-up below 100% is finalized with a finding even if S1 is zero or not recorded', async () => {
+  const rows = [
+    { ...makeRow('closed-80', '2026-R14-080', 0, 80, 80), s1_registrado: false, s2_registrado: true, seguimientos_completos: false, estado: 'En ejecución' },
+    { ...makeRow('closed-0', '2026-R14-081', 0, 0, 0), s1_registrado: true, s2_registrado: true, seguimientos_completos: true, estado: 'En ejecución' },
+    { ...makeRow('pending', '2026-R14-082', 50, 0, 50), s1_registrado: true, s2_registrado: false, seguimientos_completos: false, estado: 'En ejecución' }
+  ];
+  strategicPlanningService.getLiveStatistics.mockResolvedValue(buildStatsResponse(rows));
+  await act(async () => { render(<PedLiveStatisticsDashboard />); });
+  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Planes de Acción' })); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Vigencia 2026' })); });
+  for (const code of ['2026-R14-080', '2026-R14-081']) {
+    const row = screen.getByText(`Actividad ${code}`).closest('[role="button"]');
+    expect(within(row).getAllByText('Finalizada con novedad').length).toBeGreaterThan(0);
+    expect(within(row).queryByText('En Proceso')).toBeNull();
+  }
+  const pending = screen.getByText('Actividad 2026-R14-082').closest('[role="button"]');
+  expect(within(pending).getAllByText('En Proceso').length).toBeGreaterThan(0);
+  expect(screen.getByRole('button', { name: 'Finalizada con novedad (2)' })).toBeTruthy();
+});
+
 test('uses stale-while-revalidate on mount and refreshes live on invalidation event, focus, and polling', async () => {
   strategicPlanningService.getLiveStatistics
     .mockResolvedValueOnce(buildStatsResponse(idiomasBeforeS2))
