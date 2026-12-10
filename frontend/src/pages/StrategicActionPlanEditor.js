@@ -1,3 +1,5 @@
+import { actionPlanMinuteRichText } from '../utils/actionPlanMinuteRichText';
+import { ACTION_PLAN_MINUTE_KINDS, actionPlanMinuteKind, actionPlanMinuteConfig } from '../utils/actionPlanMinuteKind';
 import ActionItemChangeReviewPanel from '../components/ActionItemChangeReviewPanel';
 import { activityChangeEditPayload } from '../utils/activityChangeEditPayload';
 import { chatChannelMessages, planningChatPeers } from '../utils/actionPlanChatChannels';
@@ -346,7 +348,7 @@ const toDatetimeLocal = (val, defaultHour = 8) => {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 };
-const emptyMeeting = { title: '', starts_at: '', ends_at: '', location: '', modality: 'Presencial', objective: '', development: '', conclusions: '', participants_text: '' };
+const emptyMeeting = { type: 'formulation', title: '', starts_at: '', ends_at: '', location: '', modality: 'Presencial', objective: '', development: '', conclusions: '', participants_text: '' };
 const PLANNING_DEPARTMENT_NAME = 'Dirección de Planeación y Aseguramiento de la Calidad';
 const richTextPlain = (value = '') => sanitizeRichHtml(String(value || ''))
   .replace(/<br\s*\/?\s*>/gi, '\n')
@@ -427,6 +429,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   const [institutionalUsers, setInstitutionalUsers] = useState([]);
   const [meeting, setMeeting] = useState(emptyMeeting);
   const [selectedMeetingId, setSelectedMeetingId] = useState('');
+  const minuteGenerationContextRef = useRef('');
+  minuteGenerationContextRef.current = `${planId}|${selectedMeetingId}|${meeting.type}`;
   const [meetingParticipants, setMeetingParticipants] = useState([]);
   const [responsibleDocument, setResponsibleDocument] = useState('');
   const [responsibleOptions, setResponsibleOptions] = useState([]);
@@ -921,14 +925,15 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         .join('\n');
 
       setMeeting({
+        type: actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []),
         title: currentMeeting.title || `Concertación del Plan de Acción ${detail.term?.year || ''}`.trim(),
         starts_at: toDatetimeLocal(defaultStart, 8),
         ends_at: toDatetimeLocal(defaultEnd, 10),
         location: currentMeeting.location || locations[0]?.name || 'Presencial / Sala de Juntas UNICESMAG',
         modality: currentMeeting.modality || 'Presencial',
-        objective: currentMeeting.objective || (firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.'),
-        development: currentMeeting.development || 'Se consolidó el plan revisando los objetivos estratégicos, proyectos, metas e indicadores institucionales.',
-        conclusions: savedConclusions || 'Se aprueban los registros del Plan de Acción y se genera el acta formal para firmas.',
+        objective: currentMeeting.objective || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.'),
+        development: currentMeeting.development || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : 'Se consolidó el plan revisando los objetivos estratégicos, proyectos, metas e indicadores institucionales.'),
+        conclusions: savedConclusions || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : 'Se aprueban los registros del Plan de Acción y se genera el acta formal para firmas.'),
         participants_text: currentMeeting.participants_text || (
           (currentMeeting.participants && currentMeeting.participants.length > 0)
             ? currentMeeting.participants.map((p) => `${p.name || ''} | ${p.email || ''} | UNICESMAG | ${p.role_title || ''}`).join('\n')
@@ -3021,11 +3026,15 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
 
     // 4. Si el acta está en borrador:
     // Autocompletar datos deducibles faltantes
+    if (meeting.type !== 'formulation' && (!richTextPlain(meeting.development) || !richTextPlain(meeting.conclusions))) {
+      await generateMinuteSummary();
+      return;
+    }
     let updates = {};
     let autocompletedAny = false;
 
     if (!meeting.title?.trim()) {
-      updates.title = `Concertación del Plan de Acción ${detail?.term?.year || new Date().getFullYear()}`.trim();
+      updates.title = meeting.type !== 'formulation' ? `${actionPlanMinuteConfig(meeting.type).label} ${detail?.term?.year || ''}` : `Concertación del Plan de Acción ${detail?.term?.year || new Date().getFullYear()}`.trim();
       autocompletedAny = true;
     }
     if (!meeting.starts_at) {
@@ -3179,7 +3188,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       });
       const improvedText = String(response.data?.improved_text || '').trim();
       if (!improvedText) throw new Error('OpenAI no devolvió un texto válido.');
-      setMeeting((previous) => ({ ...previous, [field]: improvedText }));
+      setMeeting((previous) => ({ ...previous, [field]: actionPlanMinuteRichText(improvedText) }));
       enqueueSnackbar('Redacción mejorada. Revísela antes de guardar.', { variant: 'success' });
     } catch (error) {
       enqueueSnackbar(error.response?.data?.message || error.message || 'No fue posible mejorar la redacción.', { variant: 'error' });
@@ -3189,6 +3198,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   };
   const generateMinuteSummary = async () => {
     if (!detail?.items?.length) return enqueueSnackbar('Primero registre al menos una actividad en el Plan de Acción.', { variant: 'warning' });
+    const generationContext = minuteGenerationContextRef.current;
     setGeneratingMinuteSummary(true);
     try {
       const firstItem = detail.items[0] || {};
@@ -3197,14 +3207,17 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         : `Concertación y concertación del Plan de Acción Institucional (${detail.items.length} actividades) para la vigencia ${detail.term?.year || ''}.`.trim();
 
       const response = await strategicPlanningService.generateMinuteSummary(planId, {
+        type: meeting.type || 'formulation',
         objective: targetObjective,
         audio_file_name: audioFile?.name || null
       });
-      const objective = String(response.data?.objective || targetObjective).trim();
-      const development = String(response.data?.development || '').trim();
-      const conclusions = String(response.data?.conclusions || '').trim();
+      if (minuteGenerationContextRef.current !== generationContext) return;
+      const objective = actionPlanMinuteRichText(response.data?.objective || targetObjective);
+      const development = actionPlanMinuteRichText(response.data?.development || '');
+      const conclusions = actionPlanMinuteRichText(response.data?.conclusions || '');
       if (!development || !conclusions) throw new Error('No se recibió un resumen completo.');
       setMeeting((previous) => ({ ...previous, objective, development, conclusions }));
+      if (response.data?.writing_mode === 'structured_records') enqueueSnackbar('Se generó una versión estructurada desde los registros; la IA no estuvo disponible. Puede revisar y ajustar el texto.', { variant: 'info' });
       enqueueSnackbar(`Acta actualizada desde ${response.data?.activities_analyzed || detail.items.length} actividades${audioFile ? ` y soporte de audio (${audioFile.name})` : ''}. Revísela antes de guardar.`, { variant: 'success' });
     } catch (error) {
       enqueueSnackbar(error.response?.data?.message || error.message || 'No fue posible generar el resumen del acta.', { variant: 'error' });
@@ -3219,11 +3232,12 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     setSelectedMeetingId('__new__');
     setMeeting({
       ...emptyMeeting,
-      title: `Concertación del Plan de Acción ${detail?.term?.year || ''}`.trim(),
+      type: meeting.type || 'formulation',
+      title: (meeting.type && meeting.type !== 'formulation') ? `${actionPlanMinuteConfig(meeting.type).label} del Plan de Acci\u00f3n ${detail?.term?.year || ''}` : `Concertación del Plan de Acción ${detail?.term?.year || ''}`.trim(),
       starts_at: toDatetimeLocal(firstItem.starts_on, 8),
       ends_at: toDatetimeLocal(firstItem.ends_on, 10),
       location: locations[0]?.name || 'Presencial / Sala de Juntas UNICESMAG',
-      objective: firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.',
+      objective: meeting.type && meeting.type !== 'formulation' ? '' : firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.',
       development: '', conclusions: ''
     });
 
@@ -3295,7 +3309,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       const payload = {
         ...meeting,
         expected_updated_at: loadedMeetingVersionRef.current,
-        type: 'formulation',
+        type: meeting.type || 'formulation',
         participants: meetingParticipants,
         commitments: richTextPlain(meeting.conclusions) ? [meeting.conclusions] : []
       };
@@ -4688,7 +4702,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         Acta del Plan de Acción
                       </Typography>
                       <Typography sx={{ mt: 0.35, fontSize: 12.5, color: 'rgba(255,255,255,.86)' }}>
-                        Concertación institucional y firmas · {detail?.code || ''}
+                        {actionPlanMinuteConfig(meeting.type).label} · {detail?.code || ''}
                       </Typography>
                     </Box>
                     <ToggleButtonGroup
@@ -4756,6 +4770,22 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       </Button>
                     </Stack>
                     <TextField
+                      select fullWidth size="small" label="Tipo de acta del Plan de Acción"
+                      value={meeting.type || 'formulation'}
+                      disabled={generatingMinuteSummary || meetingSaveBusyRef.current || Boolean(activeMeeting?.id && !editingActa && (latestMinute?.status === 'signing' || latestMinute?.status === 'finalized' || activeMeeting?.status === 'formalized'))}
+                      onChange={(event) => {
+                        const type = event.target.value;
+                        setMeeting((previous) => ({ ...previous, type,
+                          title: `${actionPlanMinuteConfig(type).label} ${detail?.term?.year || ''}`.trim(),
+                          objective: '', development: '', conclusions: ''
+                        }));
+                      }}
+                      helperText="Seleccione el tipo y genere el contenido desde sus registros correspondientes."
+                      sx={{ mb: 2 }}
+                    >
+                      {ACTION_PLAN_MINUTE_KINDS.map((kind) => <MenuItem key={kind.value} value={kind.value}>{kind.label}</MenuItem>)}
+                    </TextField>
+                    <TextField
                       select fullWidth size="small" label="Abrir un acta guardada"
                       value={selectedMeetingId === '__new__' ? '__new__' : (activeMeeting?.id || '')}
                       onChange={(event) => { setSelectedMeetingId(event.target.value); setPublished(null); }}
@@ -4763,7 +4793,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       {selectedMeetingId === '__new__' && <MenuItem value="__new__">Nueva acta sin guardar</MenuItem>}
                       {(detail?.meetings || []).map((entry, index) => (
                         <MenuItem key={entry.id} value={String(entry.id)}>
-                          {entry.title || `Acta de concertación ${index + 1}`} · {entry.starts_at ? new Date(entry.starts_at).toLocaleDateString('es-CO') : 'Sin fecha'} · {entry.status === 'draft' ? 'Borrador' : entry.status}
+                          {actionPlanMinuteConfig(actionPlanMinuteKind(entry, detail?.term?.monitoringPeriods || [])).label} · {entry.title || `Acta de concertación ${index + 1}`} · {entry.starts_at ? new Date(entry.starts_at).toLocaleDateString('es-CO') : 'Sin fecha'} · {entry.status === 'draft' ? 'Borrador' : entry.status}
                         </MenuItem>
                       ))}
                     </TextField>
@@ -5112,7 +5142,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               onClick={generateMinuteSummary}
                               sx={{ borderRadius: 2.5, textTransform: 'none', fontWeight: 850, px: 2, py: 0.75, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' } }}
                             >
-                              {generatingMinuteSummary ? 'Analizando…' : `Generar desde actividades (${detail?.items?.length || 0})`}
+                              {generatingMinuteSummary ? 'Analizando…' : `${actionPlanMinuteConfig(meeting.type).generateLabel} (${detail?.items?.length || 0})`}
                             </Button>
                             <Button
                               size="small"
@@ -5144,17 +5174,18 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                 const currentMeeting = activeMeeting || {};
                                 const firstItem = detail.items?.[0] || {};
                                 setMeeting({
+                                  type: actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []),
                                   title: currentMeeting.title || `Concertación del Plan de Acción ${detail.term?.year || ''}`.trim(),
                                   starts_at: toDatetimeLocal(currentMeeting.starts_at || firstItem.starts_on, 8),
                                   ends_at: toDatetimeLocal(currentMeeting.ends_at || firstItem.ends_on, 10),
                                   location: currentMeeting.location || locations[0]?.name || 'Presencial / Sala de Juntas UNICESMAG',
                                   modality: currentMeeting.modality || 'Presencial',
-                                  objective: currentMeeting.objective || (firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.'),
-                                  development: currentMeeting.development || 'Se consolidó el plan revisando los objetivos estratégicos, proyectos, metas e indicadores institucionales.',
+                                  objective: currentMeeting.objective || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : firstItem.activity ? `Concertación y revisión de la actividad: ${firstItem.activity}` : 'Concertación e integración del Plan de Acción Institucional.'),
+                                  development: currentMeeting.development || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : 'Se consolidó el plan revisando los objetivos estratégicos, proyectos, metas e indicadores institucionales.'),
                                   conclusions: (currentMeeting.commitments || [])
                                     .map((entry) => typeof entry === 'string' ? entry : `${entry.description || ''}${entry.responsible ? ` — ${entry.responsible}` : ''}`)
                                     .filter(Boolean)
-                                    .join('\n') || 'Se aprueban los registros del Plan de Acción y se genera el acta formal para firmas.',
+                                    .join('\n') || (actionPlanMinuteKind(currentMeeting, detail?.term?.monitoringPeriods || []) !== 'formulation' ? '' : 'Se aprueban los registros del Plan de Acción y se genera el acta formal para firmas.'),
                                   participants_text: currentMeeting.participants_text || (
                                     (currentMeeting.participants && currentMeeting.participants.length > 0)
                                       ? currentMeeting.participants.map((p) => `${p.name || ''} | ${p.email || ''} | UNICESMAG | ${p.role_title || ''}`).join('\n')
@@ -6146,7 +6177,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         {editingActa ? (
                           <RichTextEditor id="strategic-preview-objective" label="Objetivo" value={actaData.objetivo} onChange={(value) => setActaField('objetivo', value)} minHeight={110} />
                         ) : (
-                          <Box className="minute-rich-content" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.objetivo || '') }} />
+                          <Box className="minute-rich-content" sx={{ lineHeight: 1.55, overflowWrap: 'anywhere', '& p': { my: 0.75 }, '& h3': { mt: 2, mb: 1, fontSize: '1em', fontWeight: 800 }, '& ol, & ul': { pl: 3, my: 1 }, '& li': { mb: 1 } }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.objetivo || '') }} />
                         )}
                       </Box>
 
@@ -6157,7 +6188,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         {editingActa ? (
                           <RichTextEditor id="strategic-preview-development" label="Desarrollo" value={actaData.desarrollo} onChange={(value) => setActaField('desarrollo', value)} minHeight={145} />
                         ) : (
-                          <Box className="minute-rich-content" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.desarrollo || '') }} />
+                          <Box className="minute-rich-content" sx={{ lineHeight: 1.55, overflowWrap: 'anywhere', '& p': { my: 0.75 }, '& h3': { mt: 2, mb: 1, fontSize: '1em', fontWeight: 800 }, '& ol, & ul': { pl: 3, my: 1 }, '& li': { mb: 1 } }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.desarrollo || '') }} />
                         )}
                       </Box>
 
@@ -6168,7 +6199,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         {editingActa ? (
                           <RichTextEditor id="strategic-preview-conclusions" label="Conclusiones / Compromisos" value={actaData.conclusiones} onChange={(value) => setActaField('conclusiones', value)} minHeight={110} />
                         ) : (
-                          <Box className="minute-rich-content" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.conclusiones || '') }} />
+                          <Box className="minute-rich-content" sx={{ lineHeight: 1.55, overflowWrap: 'anywhere', '& p': { my: 0.75 }, '& h3': { mt: 2, mb: 1, fontSize: '1em', fontWeight: 800 }, '& ol, & ul': { pl: 3, my: 1 }, '& li': { mb: 1 } }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(actaData.conclusiones || '') }} />
                         )}
                       </Box>
                     </Box>

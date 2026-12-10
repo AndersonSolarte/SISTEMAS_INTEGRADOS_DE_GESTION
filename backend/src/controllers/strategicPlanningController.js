@@ -1,3 +1,5 @@
+const { minuteKind, periodForKind } = require('../services/actionPlanMinuteKind');
+const { generateMonitoringMinute } = require('../services/actionPlanMonitoringWriting');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -2318,8 +2320,13 @@ const saveMonitoring = wrap(async (req, res) => {
 });
 
 const createMeeting = wrap(async (req, res) => {
+  const kind = minuteKind(req.body.type || 'formulation');
+  const planForKind = await StrategicActionPlan.findByPk(req.params.id);
+  if (!planForKind || planForKind.deleted_at) throw Object.assign(new Error('Plan no encontrado.'), { statusCode: 404 });
+  const cut = periodForKind(await StrategicMonitoringPeriod.findAll({ where: { term_id: planForKind.term_id } }), kind);
+
   const meeting = await sequelize.transaction(async (transaction) => {
-    const row = await StrategicMeeting.create({ action_plan_id: req.params.id, monitoring_period_id: req.body.monitoring_period_id || null, title: req.body.title || null, type: req.body.type || 'formulation', starts_at: req.body.starts_at, ends_at: req.body.ends_at || null, location: req.body.location || null, modality: req.body.modality || null, objective: req.body.objective, development: req.body.development || null, commitments: req.body.commitments || [], created_by: req.user.id, updated_by: req.user.id }, { transaction });
+    const row = await StrategicMeeting.create({ action_plan_id: req.params.id, monitoring_period_id: cut?.id || null, title: req.body.title || null, type: kind, starts_at: req.body.starts_at, ends_at: req.body.ends_at || null, location: req.body.location || null, modality: req.body.modality || null, objective: req.body.objective, development: req.body.development || null, commitments: req.body.commitments || [], created_by: req.user.id, updated_by: req.user.id }, { transaction });
     const allowedMeetingRoles = new Set(['principal', 'co_responsible', 'collaborator', 'participant']);
     let requestedParticipants = req.body.participants || [];
     if (!requestedParticipants.length) {
@@ -2410,9 +2417,15 @@ const updateMeeting = wrap(async (req, res) => {
   const meeting = await sequelize.transaction(async (transaction) => {
     const row = await StrategicMeeting.findByPk(req.params.meetingId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!row) throw Object.assign(new Error('Reunión no encontrada.'), { statusCode: 404 });
+    const kind = req.body.type === undefined ? row.type : minuteKind(req.body.type);
+    const planForKind = await StrategicActionPlan.findByPk(row.action_plan_id, { transaction });
+    const cut = ['monitoring_s1', 'monitoring_s2', 'formulation'].includes(kind)
+      ? periodForKind(await StrategicMonitoringPeriod.findAll({ where: { term_id: planForKind.term_id }, transaction }), kind) : null;
     const before = row.toJSON();
     if (req.body.expected_updated_at) require('../services/strategicDraftPolicy').assertVersion(row, req.body.expected_updated_at);
     await row.update({
+      type: kind,
+      monitoring_period_id: ['monitoring_s1', 'monitoring_s2', 'formulation'].includes(kind) ? (cut?.id || null) : row.monitoring_period_id,
       title: req.body.title ?? row.title,
       starts_at: req.body.starts_at, ends_at: req.body.ends_at || null,
       location: req.body.location || null, modality: req.body.modality || null,
@@ -2489,6 +2502,7 @@ const updateMeeting = wrap(async (req, res) => {
       String(before.ends_at || '') !== String(row.ends_at || '') ||
       String(before.location || '').trim() !== String(row.location || '').trim() ||
       String(before.modality || '').trim() !== String(row.modality || '').trim() ||
+      before.type !== row.type || String(before.monitoring_period_id || '') !== String(row.monitoring_period_id || '') ||
       String(before.objective || '').trim() !== String(row.objective || '').trim() ||
       String(before.development || '').trim() !== String(row.development || '').trim() ||
       JSON.stringify(before.commitments || []) !== JSON.stringify(row.commitments || []) ||
@@ -2587,15 +2601,23 @@ const improveMinuteText = wrap(async (req, res) => {
 });
 
 const generateMinuteSummary = wrap(async (req, res) => {
+  const kind = minuteKind(req.body?.type || 'formulation');
   const actionPlan = await StrategicActionPlan.findByPk(req.params.id, {
     include: [
       { model: StrategicCatalogItem, as: 'organizationalUnit', required: false },
       { model: StrategicTerm, as: 'term', required: false },
-      { model: StrategicActionItem, as: 'items', where: { deleted_at: null }, required: false, separate: true, order: [['code', 'ASC']] }
+      { model: StrategicActionItem, as: 'items', where: { deleted_at: null }, required: false, separate: true, order: [['code', 'ASC']], include: [{ model: StrategicMonitoringResult, as: 'monitoringResults', required: false }] }
     ]
   });
   if (!actionPlan || actionPlan.deleted_at) throw Object.assign(new Error('Plan de Acción no encontrado.'), { statusCode: 404 });
 
+  if (kind !== 'formulation') {
+    const cut = periodForKind(await StrategicMonitoringPeriod.findAll({ where: { term_id: actionPlan.term_id } }), kind);
+    if (!actionPlan.items?.length) throw Object.assign(new Error('El plan no tiene actividades para generar el seguimiento.'), { statusCode: 422 });
+    const result = await generateMonitoringMinute({ context: { action_plan: actionPlan.title || actionPlan.code, term: actionPlan.term?.year, responsible_area: actionPlan.organizationalUnit?.name }, items: actionPlan.items, period: cut, kind });
+    await audit(req, 'minute_summary.generate', 'action_plan', actionPlan.id, null, { type: kind, monitoring_period_id: cut.id, activities_analyzed: result.activities_analyzed, model: result.model, writing_mode: result.writing_mode }, 'Resumen del seguimiento del Plan de Acción');
+    return ok(res, result, 'Borrador generado desde el seguimiento seleccionado. Revise antes de guardar.');
+  }
   const activities = (actionPlan.items || []).map((item) => ({
     codigo: item.code,
     actividad: item.activity,

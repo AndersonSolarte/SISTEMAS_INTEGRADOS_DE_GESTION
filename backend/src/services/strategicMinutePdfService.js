@@ -96,6 +96,30 @@ const richNodes = (lines = []) => {
       const table = richTable(segment);
       if (table) nodes.push(table);
     } else {
+      // Explicit paragraphs in action-plan minutes are intentional structure,
+      // not soft-wrapped lines to join into a single paragraph.
+      if (/<(?:p|h2|h3|li)\b/i.test(segment)) {
+        const blocks = segment.matchAll(/<(p|h2|h3|li)\b[^>]*>([\s\S]*?)<\/\1>/gi);
+        let number = 0;
+        let cursor = 0;
+        const appendRemainder = (html) => {
+          const text = plainHtml(html);
+          if (text) nodes.push({ text, lineHeight: 1.3, margin: [0, 1, 0, 5] });
+        };
+        for (const block of blocks) {
+          appendRemainder(segment.slice(cursor, block.index));
+          cursor = block.index + block[0].length;
+          const tag = block[1].toLowerCase();
+          const heading = tag === 'h2' || tag === 'h3';
+          if (heading) number = 0;
+          const text = decodeHtml(block[2].replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]+>/g, '')).trim();
+          if (text) nodes.push({ text: tag === 'li' ? `${++number}. ${text}` : text,
+            bold: heading, fontSize: heading ? 10 : 9,
+            lineHeight: 1.3, alignment: 'left', margin: [0, heading ? 9 : 1, 0, heading ? 5 : 5] });
+        }
+        appendRemainder(segment.slice(cursor));
+        continue;
+      }
       const text = plainHtml(segment);
       if (text) nodes.push({ text, lineHeight: 1.25, alignment: 'left', margin: [0, 2, 0, 4] });
     }

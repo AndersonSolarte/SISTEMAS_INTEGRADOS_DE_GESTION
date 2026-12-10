@@ -41,6 +41,8 @@ const improveStrategicMinuteText = async ({ field, text, context = {} }) => {
           'Actúa como redactor institucional de la Universidad CESMAG.',
           'Mejora únicamente claridad, coherencia, ortografía y tono formal del texto suministrado.',
           'Conserva exactamente el sentido, los hechos, nombres, responsables, fechas, cifras y compromisos.',
+          'Conserva la separación por actividad y código. Usa párrafos y saltos de línea entre indicador, meta, avance, observaciones y análisis; no los unas en un párrafo extenso.',
+          'Si el texto corresponde a seguimiento S1 o S2, conserva ese corte. Redacta conclusiones y compromisos según los datos; no conviertas propuestas en acuerdos aprobados.',
           'No inventes información, no agregues saludos, títulos, explicaciones ni recomendaciones.',
           'Devuelve un texto listo para pegar en un acta institucional.'
         ].join(' '),
@@ -155,9 +157,11 @@ const generateStrategicMinuteSummary = async ({ context = {}, activities = [] })
           'A partir exclusivamente de las actividades suministradas, redacta tres textos para un acta de concertación de un Plan de Acción: objetivo de la reunión, desarrollo y conclusiones/compromisos.',
           'El objetivo de la reunión debe resumir de forma precisa la concertación y revisión de las actividades actuales.',
           'El desarrollo debe ser un resumen analítico, claro y profesional de lo revisado: propósito común, líneas de trabajo, indicadores, metas, responsables y temporalidad.',
+          'Organiza el desarrollo por actividad, sin omitir códigos: un título numerado por actividad y líneas separadas para indicador, meta y análisis. Deja una línea en blanco entre actividades.',
+          'Organiza las conclusiones y los compromisos propuestos en dos apartados con listas numeradas. Cada compromiso debe relacionarse con la actividad y el contexto suministrado.',
           'No afirmes que una actividad ya se ejecutó, aprobó o cumplió si los datos no lo indican.',
           'Las conclusiones y compromisos deben derivarse de las actividades y expresar acciones verificables.',
-          'No inventes nombres, acuerdos, cifras, fechas, resultados ni decisiones. No uses títulos, saludos ni explicaciones externas.'
+          'No inventes nombres, acuerdos, cifras, fechas, resultados ni decisiones. No agregues saludos ni explicaciones externas a los apartados solicitados.'
         ].join(' '),
         input: JSON.stringify({
           contexto_del_acta: {
