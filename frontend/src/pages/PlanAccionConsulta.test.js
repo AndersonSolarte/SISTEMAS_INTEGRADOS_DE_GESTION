@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import PlanAccionConsulta from './PlanAccionConsulta';
 import strategicPlanningService from '../services/strategicPlanningService';
@@ -29,6 +29,20 @@ test('lists every activity without pagination and keeps the clicked row selected
 });
 beforeEach(() => { strategicPlanningService.getMyActionPlans.mockResolvedValue({ data: plans }); });
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
+
+test('the chat stays at the bottom without reserving a lane or moving the content', async () => {
+  show('/dashboard/plan-accion-mi-plan?planId=a');
+  const button = await screen.findByRole('button', { name: 'Abrir chat del plan' });
+  const header = screen.getByText('Plan a').closest('.MuiPaper-root');
+  expect(within(header).queryByRole('button', { name: 'Abrir chat del plan' })).toBeNull();
+  expect(getComputedStyle(button).position).toBe('fixed');
+  expect(getComputedStyle(button.closest('.MuiStack-root')).paddingRight).not.toBe('76px');
+  expect(button.closest('table')).toBeNull();
+  expect(button).toHaveClass('MuiFab-root');
+  fireEvent.click(button);
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Abrir chat del plan' })).toBeNull();
+});
 test('shows both plans and allows returning to the list after opening one', async () => {
   show();
   const openButtons = await screen.findAllByRole('button', { name: 'Gestionar Plan y Evidencias' });

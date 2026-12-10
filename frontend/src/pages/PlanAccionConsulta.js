@@ -1,3 +1,4 @@
+import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityTableText from '../components/ActivityTableText';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
@@ -11,7 +12,7 @@ import {
   Table, TableHead, TableRow, TableCell, TableBody, TableContainer, TablePagination,
   TextField, CircularProgress, Divider, Tooltip, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, MenuItem,
-  Grid, InputAdornment, Avatar, Badge, Fab
+  Grid, InputAdornment, Avatar, Badge
 } from '@mui/material';
 import {
   AssignmentTurnedIn as AssignmentTurnedInIcon,
@@ -40,7 +41,6 @@ import {
   Search as SearchIcon,
   Visibility as VisibilityIcon,
   CloudDone as CloudDoneIcon,
-  ChatBubbleOutline as ChatBubbleOutlineIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -1337,7 +1337,7 @@ export default function PlanAccionConsulta({
             </Box>
           </Stack>
 
-          <Stack direction="row" spacing={1.2} alignItems="center" flexShrink={0} sx={{ alignSelf: { xs: 'flex-start', md: 'center' } }}>
+          <Stack direction="row" spacing={1.2} useFlexGap flexWrap="wrap" alignItems="center" flexShrink={0} sx={{ maxWidth: '100%', alignSelf: { xs: 'flex-start', md: 'center' } }}>
             <Button
               variant="contained"
               startIcon={<ExcelIcon />}
@@ -4450,41 +4450,7 @@ export default function PlanAccionConsulta({
         </Box>
       </Dialog>
 
-      {/* BOTÓN FLOTANTE PARA ACCESO DIRECTO AL CANAL DE COMUNICACIÓN CON PLANEACIÓN */}
-      {!readOnly && selectedPlan?.id && (
-        <Tooltip
-          title="Aquí podrá comunicarse directamente con el componente de Planeación y Efectividad para sugerencias, reclamos o consultas sobre el plan de acción a su cargo."
-          arrow
-          placement="left"
-        >
-          <Fab
-            onClick={() => setLeaderChatModalOpen(true)}
-            sx={{
-              position: 'fixed',
-              bottom: 28,
-              right: 32,
-              bgcolor: '#008069',
-              color: '#ffffff',
-              boxShadow: '0 6px 20px rgba(0,128,105,0.45)',
-              zIndex: 1300,
-              '&:hover': {
-                bgcolor: '#006a57',
-                transform: 'scale(1.08)'
-              },
-              transition: 'all 0.2s ease'
-            }}
-          >
-            <Badge
-              badgeContent={leaderChatThread.length}
-              color="error"
-              overlap="circular"
-              invisible={leaderChatThread.length === 0}
-            >
-              <ChatBubbleOutlineIcon sx={{ fontSize: 26 }} />
-            </Badge>
-          </Fab>
-        </Tooltip>
-      )}
+      {!readOnly && selectedPlan?.id && <ActionPlanChatButton count={leaderChatThread.length} hidden={leaderChatModalOpen} onClick={() => setLeaderChatModalOpen(true)} />}
 
       <ActionPlanCompletionCelebration
         open={completionCelebration.open}

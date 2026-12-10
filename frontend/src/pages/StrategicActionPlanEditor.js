@@ -1,3 +1,4 @@
+import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
@@ -18,7 +19,7 @@ import ActivityTableText from '../components/ActivityTableText';
 import { activityColumnWidth } from '../utils/activityTableLayout';
 import { periodObservation } from '../utils/periodObservation';
 import {
-  Alert, Autocomplete, Avatar, Badge, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Fab, FormControlLabel, Grid, IconButton, InputAdornment, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Radio, RadioGroup, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography
+  Alert, Autocomplete, Avatar, Badge, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, Grid, IconButton, InputAdornment, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Radio, RadioGroup, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography
 } from '@mui/material';
 import {
   AccessTime, Add, ArrowBack, AssignmentTurnedIn, AttachFile, AutoAwesome, CalendarMonth, ChatBubbleOutline, CheckBox as CheckBoxIcon, CheckBoxOutlineBlank as CheckBoxOutlineBlankIcon, CheckCircle, CheckCircleOutline, Close, CloudDone as CloudDoneIcon, CloudUpload, ContentCopy, DeleteOutline, DeleteSweep, Description, Download, DriveFileMove, Edit, EditNote, Email, Folder, FolderShared as FolderSharedIcon, HelpOutline, History, HourglassBottom, Image as ImageIcon, InsertDriveFile, KeyboardArrowDown, LockOutlined, MoreTime, MoreVert, OpenInNew, PersonSearch, PictureAsPdf as PdfIcon, PlayArrow, PriorityHigh, QrCode2, Refresh, Save, Search, Send, Sync, TableChart as ExcelIcon, TrendingUp, ViewSidebar, Visibility
@@ -4028,7 +4029,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
             gap={2}
             sx={{ pr: { xs: 10, sm: 13 } }}
           >
-            <Box>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
               <Stack direction="row" alignItems="center" spacing={1.5} mb={0.5} flexWrap="wrap" useFlexGap>
                 <Box sx={{ width: 9, height: 34, borderRadius: 4, bgcolor: '#cddcff', boxShadow: '0 3px 9px rgba(15,40,100,.24)', flexShrink: 0 }} />
                 <Typography variant="h5" fontWeight={950} sx={{ color: '#ffffff', letterSpacing: '-0.02em', fontSize: { xs: 19, sm: 22 } }}>
@@ -4041,12 +4042,12 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                 />
               </Stack>
               {detail && (
-                <Typography variant="body2" sx={{ color: '#dbeafe', fontWeight: 500, pl: { xs: 0, sm: 3 } }}>
+                <Typography variant="body2" sx={{ color: '#dbeafe', fontWeight: 500, overflowWrap: 'anywhere', pl: { xs: 0, sm: 3 } }}>
                   Código: <strong style={{ color: '#ffffff' }}>{detail.code}</strong> · Dependencia: <strong style={{ color: '#ffffff' }}>{detail.organizationalUnit?.name}</strong> · Vigencia: <strong style={{ color: '#ffffff' }}>{detail.term?.year}</strong>
                 </Typography>
               )}
             </Box>
-            <Stack direction="row" spacing={1.25} alignItems="center" sx={{ position: 'relative', zIndex: 1 }} flexWrap="wrap">
+            <Stack direction="row" spacing={1.25} useFlexGap alignItems="center" sx={{ position: 'relative', zIndex: 1, flexShrink: 0, maxWidth: '100%' }} flexWrap="wrap">
               {detail && ['owner_validation', 'formulation', 'technical_review'].includes(detail.status) && (
                 <Button
                   variant="contained"
@@ -4634,7 +4635,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                         borderLeft: '1.5px solid #cbd5e1'
                                       }}
                                     >
-                                      <Tooltip title="Opciones de la actividad (Editar, Trasladar, Replicar, Eliminar)">
+                                      <Tooltip title="Opciones de la actividad" placement="left" arrow>
                                         <IconButton
                                           size="small"
                                           onClick={(e) => handleOpenRowMenu(e, row)}
@@ -9213,8 +9214,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
             py: 0.5
           }
         }}
-        transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-        anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+        transformOrigin={{ horizontal: 'right', vertical: 'center' }}
+        anchorOrigin={{ horizontal: 'left', vertical: 'center' }}
       >
         <MenuItem
           onClick={() => {
@@ -9584,32 +9585,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         </DialogActions>
       </Dialog>
 
-{/* BOTÓN FLOTANTE PARA ACCESO DIRECTO AL CANAL DE COMUNICACIÓN CON PLANEACIÓN Y EFECTIVIDAD */}
-      {detail?.id && (
-        <Tooltip
-          title="Aquí podrá comunicarse directamente con el componente de Planeación y Efectividad para sugerencias, reclamos o consultas sobre el plan de acción a su cargo."
-          arrow
-          placement="left"
-        >
-          <Fab
-            onClick={() => setFeedbackChatModalOpen(true)}
-            sx={{
-              position: 'fixed',
-              bottom: 28,
-              right: 32,
-              bgcolor: '#008069',
-              color: '#ffffff',
-              boxShadow: '0 8px 24px rgba(0,128,105,.45)',
-              '&:hover': { bgcolor: '#006a57' },
-              zIndex: 1300
-            }}
-          >
-            <Badge badgeContent={chatThread.length} color="error" max={99} invisible={chatThread.length === 0}>
-              <ChatBubbleOutline sx={{ fontSize: 28 }} />
-            </Badge>
-          </Fab>
-        </Tooltip>
-      )}
+      {detail?.id && <ActionPlanChatButton count={chatThread.length} hidden={feedbackChatModalOpen} onClick={() => setFeedbackChatModalOpen(true)} />}
 
       <ActionPlanCompletionCelebration
         open={completionCelebration.open}
