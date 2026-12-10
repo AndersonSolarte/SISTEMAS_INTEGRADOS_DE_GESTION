@@ -70,11 +70,18 @@ function createActionItemChangeService({ models, sequelize, prepare, save, audit
       const draftItem = { ...plain(item), ...previousProposal };
       const supplied = policy.snapshot({ ...draftItem, ...payload, code: item.code,
         custom_values: { ...(draftItem.custom_values || {}), ...(payload.custom_values || {}) } });
-      if (!rebasing && !policy.differences(previousProposal, supplied).length) throw policy.fail('No hay cambios nuevos para guardar.', 422);
+      const unchanged = () => ({ request: plain(request), item: plain(item), unchanged: true });
+      if (!rebasing && !policy.differences(previousProposal, supplied).length) {
+        if (request) return unchanged();
+        throw policy.fail('No hay cambios nuevos para guardar.', 422);
+      }
       const values = await prepare({ req, actionPlan: plan, item: draftItem, payload: { ...previousProposal, ...payload, code: item.code }, transaction });
       const proposed = policy.snapshot(values);
       const stepChanges = policy.differences(previousProposal, proposed, plan.metadata?.form_schema?.fields);
-      if (!stepChanges.length && !rebasing) throw policy.fail('No hay cambios nuevos para guardar.', 422);
+      if (!stepChanges.length && !rebasing) {
+        if (request) return unchanged();
+        throw policy.fail('No hay cambios nuevos para guardar.', 422);
+      }
       const changes = policy.differences(base, proposed, plan.metadata?.form_schema?.fields);
       const nextRevision = (request?.revision || 0) + 1;
       const history = [...(request?.history || []), { revision: nextRevision, action: 'saved', actor_id: req.user.id,
@@ -89,7 +96,8 @@ function createActionItemChangeService({ models, sequelize, prepare, save, audit
       const notice = await notify(req, request, plan, item, year, transaction, false, stepChanges);
       return { request: plain(request), plan: plain(plan), item: plain(item), year, notice, origin: req.get?.('origin') };
     });
-    return { pending_approval: true, request: result.request, item: result.item, email_delivery: await email(result) };
+    return { pending_approval: true, request: result.request, item: result.item, unchanged: result.unchanged === true,
+      email_delivery: result.unchanged ? { success: true, skipped: true } : await email(result) };
   }
 
   async function emailProposer(result) {

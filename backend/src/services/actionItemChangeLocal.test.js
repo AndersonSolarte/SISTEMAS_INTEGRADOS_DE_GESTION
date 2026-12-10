@@ -41,6 +41,11 @@ test('PostgreSQL local: repeated admin/planning proposals stay unpublished until
     const first = await submit('admin', 0, 'Admin proposal ' + token);
     assert.equal(first.pending_approval, true);
     assert.equal(first.request.revision, 1);
+    const repeated = await submit('admin', 1, 'Admin proposal ' + token);
+    assert.equal(repeated.unchanged, true);
+    assert.equal(repeated.request.revision, 1);
+    assert.equal(emails.length, 1, 'An unchanged resubmission must not send duplicate mail');
+    assert.equal((await Change.findByPk(first.request.id, { transaction: outer })).proposed_snapshot.activity, 'Admin proposal ' + token);
     assert.equal((await Item.findByPk(item.id, { transaction: outer })).activity, 'Original ' + token);
     assert.equal(await Version.count({ where: { action_item_id: item.id }, transaction: outer }), 0);
     await assert.rejects(submit('admin', 0, 'Stale proposal'), { statusCode: 409 });
@@ -48,6 +53,7 @@ test('PostgreSQL local: repeated admin/planning proposals stay unpublished until
     await assert.rejects(service.list({ actor: req('leader').user, planId: plan.id }), { statusCode: 403 });
     const second = await submit('planning', 1, 'Planning proposal ' + token);
     const third = await submit('admin', 2, 'Final proposal ' + token);
+    assert.equal((await Change.findByPk(first.request.id, { transaction: outer })).proposed_snapshot.activity, 'Final proposal ' + token);
     assert.equal(second.request.revision, 2);
     assert.equal(third.request.history.length, 3);
     assert.equal((await Item.findByPk(item.id, { transaction: outer })).version, 1);

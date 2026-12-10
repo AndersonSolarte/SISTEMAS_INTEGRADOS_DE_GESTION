@@ -27,13 +27,18 @@ export default function useActivityTableSelection(scope) {
   };
 }
 
+export const activityTableContainerSx = {
+  width: '100%', maxWidth: '100%', height: 'auto', maxHeight: 'none',
+  overflowX: 'auto', overflowY: 'hidden', WebkitOverflowScrolling: 'touch'
+};
+
 export const compactActivityTableSx = {
   '& thead .MuiTableCell-head': {
     bgcolor: '#2f5597 !important', color: '#fff !important',
     py: '10px !important', px: '10px !important', fontSize: 11.5, lineHeight: 1.3
   },
   '& tbody .MuiTableCell-body': {
-    py: '6px !important', px: '10px !important', verticalAlign: 'top !important',
+    py: '6px !important', px: '10px !important', verticalAlign: 'middle !important',
     fontSize: 12, lineHeight: 1.35
   },
   '& tbody .MuiTypography-root': { lineHeight: 1.35 },

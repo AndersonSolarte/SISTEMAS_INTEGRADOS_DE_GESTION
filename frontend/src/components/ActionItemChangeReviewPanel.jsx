@@ -61,7 +61,7 @@ export default function ActionItemChangeReviewPanel({ planId, user, refreshKey, 
       </Stack>
       <Stack direction="row" spacing={1} alignItems="center">
         {loading && <CircularProgress size={18} />}
-        <Chip size="small" label={`${pending.length} pendientes`} sx={{ bgcolor: '#fff1d5', color: '#885c18', fontWeight: 750, border: '1px solid #f0d8a8' }} />
+        <Chip size="small" label={`${pending.length} ${pending.length === 1 ? 'pendiente' : 'pendientes'}`} sx={{ bgcolor: '#fff1d5', color: '#885c18', fontWeight: 750, border: '1px solid #f0d8a8' }} />
       </Stack>
     </Stack>
     <Box sx={{ p: { xs: 1.5, md: 2.5 }, bgcolor: '#fcfdff' }}>
@@ -70,7 +70,7 @@ export default function ActionItemChangeReviewPanel({ planId, user, refreshKey, 
     {pending.map(request => <Paper key={request.id} id={'activity-change-' + request.id} variant="outlined" sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 2, scrollMarginTop: 140, borderColor: String(editingItemId) === String(request.action_item_id) ? '#9bb9e0' : '#e0e7ef', transition: 'border-color .2s', '&:hover': { borderColor: '#b8c9df' } }}>
       <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1.25}>
         <Typography sx={{ fontWeight: 800, fontSize: 12, color: '#355e9d', bgcolor: '#edf3fc', px: 1, py: 0.5, borderRadius: 1 }}>{request.base_snapshot?.code}</Typography>
-        <Typography sx={{ fontSize: 11.5, fontWeight: 650, color: '#8d692e' }}>Pendiente de aprobación</Typography>
+        <Typography sx={{ fontSize: 11.5, fontWeight: 650, color: '#8d692e' }}>Guardada · Pendiente de aprobación</Typography>
       </Stack>
       <Typography sx={{ fontSize: 14, fontWeight: 550, lineHeight: 1.7, color: '#33465e', mb: 2, overflowWrap: 'anywhere' }}>{request.proposed_snapshot?.activity || request.base_snapshot?.activity}</Typography>
       {String(editingItemId) === String(request.action_item_id) && editor ? editor : null}

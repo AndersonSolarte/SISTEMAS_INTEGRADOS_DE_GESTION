@@ -1,4 +1,5 @@
-import useActivityTableSelection, { compactActivityTableSx } from '../utils/useActivityTableSelection';
+import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
+import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
 import { actionPlanSigningMeeting } from '../utils/actionPlanSigningMeeting';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
@@ -1952,7 +1953,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
             position: 'relative'
           }}
         >
-          <Autocomplete
+          <ActivityBankAutocomplete
             freeSolo
             autoSelect={false}
             clearOnBlur={false}
@@ -2547,11 +2548,14 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       });
 
       const changePayload = editingItemId && (user?.role === 'administrador' || editingProposalRevision > 0) ? activityChangeEditPayload(payload, initialEditingItem, item) : payload;
-      const unchangedProposal = user?.role === 'planeacion_efectividad' && editingProposalRevision > 0 && !Object.keys(changePayload).some(key => !['code', 'expected_proposal_revision', 'expected_item_version', 'justification'].includes(key));
-      const pendingProposal = unchangedProposal && activityChangeRequests.find(change => change.status === 'pending' && String(change.action_item_id) === String(editingItemId));
-      const savedResponse = pendingProposal
-        ? { data: { pending_approval: true, request: { ...pendingProposal, revision: editingProposalRevision }, email_delivery: { success: true } } }
-        : editingItemId ? await strategicPlanningService.updateItem(planId, editingItemId, changePayload) : await strategicPlanningService.addItem(planId, payload);
+      const hasEdits = Object.keys(changePayload).some(key => !['code', 'expected_proposal_revision', 'expected_item_version', 'justification'].includes(key));
+      if (editingItemId && user?.role === 'administrador' && !editingProposalRevision && !hasEdits) {
+        enqueueSnackbar('No ha realizado cambios en la actividad. Puede continuar editando o cancelar.', { variant: 'info' });
+        return;
+      }
+      const savedResponse = editingItemId
+        ? await strategicPlanningService.updateItem(planId, editingItemId, changePayload)
+        : await strategicPlanningService.addItem(planId, payload);
       let awaitingApproval = savedResponse.data?.pending_approval === true;
       if (awaitingApproval && user?.role === 'planeacion_efectividad') {
         const proposal = savedResponse.data.request;
@@ -2567,7 +2571,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       if (awaitingApproval && !savedResponse.data?.email_delivery?.success) enqueueSnackbar('La propuesta quedó guardada; no se confirmó el correo de evidencia.', { variant: 'warning' });
       const wasEditing = Boolean(editingItemId);
       setItem(getInitialItem()); setEditingItemId(null);
-      enqueueSnackbar(awaitingApproval ? 'Propuesta guardada para revisión. La actividad oficial permanece sin cambios.' : wasEditing ? 'Actividad actualizada; la versión anterior quedó en el historial.' : 'Actividad agregada al plan.', { variant: 'success' });
+      enqueueSnackbar(awaitingApproval ? savedResponse.data?.unchanged ? 'La propuesta ya está guardada y pendiente de aprobación de Planeación y Efectividad. No necesita agregar texto para guardarla nuevamente.' : 'Propuesta guardada para revisión. La actividad oficial permanece sin cambios.' : wasEditing ? 'Actividad actualizada; la versión anterior quedó en el historial.' : 'Actividad agregada al plan.', { variant: awaitingApproval && savedResponse.data?.unchanged ? 'info' : 'success' });
       try {
         await load();
         onChanged?.();
@@ -4309,13 +4313,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                   </Alert>
                 )}
 
-                {activityTableExpanded && <Box onClick={() => setActivityTableExpanded(false)}
-                  sx={{ position: 'fixed', inset: 0, zIndex: 1300, bgcolor: 'rgba(15,23,42,0.35)' }} />}
                 <Paper variant="outlined" onKeyDown={(event) => {
                   if (activityTableExpanded && event.key === 'Escape') { event.stopPropagation(); setActivityTableExpanded(false); }
-                }} sx={{ borderRadius: 3.5, overflow: 'hidden', borderColor: '#e2e8f0', boxShadow: '0 4px 20px rgba(0,0,0,0.03)',
-                  ...(activityTableExpanded ? { position: 'fixed', inset: { xs: 8, md: 20 }, zIndex: 1301,
-                    display: 'flex', flexDirection: 'column', bgcolor: '#ffffff' } : {}) }}>
+                }} sx={{ borderRadius: 3.5, overflow: 'hidden', borderColor: '#e2e8f0', boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
                   <Box sx={{ px: 2, py: 1.25, bgcolor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
                       <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
@@ -4373,9 +4373,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       </Typography>
                     </Box>
                   )}
-                  <TableContainer sx={{ width: '100%', maxWidth: '100%', overflow: 'auto', maxHeight: activityTableExpanded ? 'none' : '76vh',
-                    ...(activityTableExpanded ? { flex: 1, minHeight: 0 } : {}), WebkitOverflowScrolling: 'touch' }}>
-                    <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, width: activityTableWidth, minWidth: '100%', tableLayout: 'fixed' }}>
+                  <TableContainer sx={activityTableContainerSx}>
+                    <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, width: activityTableExpanded ? Math.round(activityTableWidth * 1.2) : activityTableWidth, minWidth: '100%', tableLayout: 'fixed' }}>
                       <colgroup>
                         <col style={{ width: 160 }} />
                         {recordColumns.map((field) => <col key={field.key} style={{ width: activityColumnWidth(field) }} />)}
@@ -6597,7 +6596,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                     </Stack>
                   </Box>
 
-                  <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
+                  <TableContainer sx={activityTableContainerSx}>
                     <Table stickyHeader size="small" sx={{ minWidth: 980 }}>
                       <TableHead>
                         <TableRow>
@@ -7123,7 +7122,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       </Typography>
                     </Box>
                   )}
-                  <TableContainer sx={{ maxHeight: 500, border: '1px solid #e2e8f0', borderRadius: 2, overflowX: 'auto' }}>
+                  <TableContainer sx={{ ...activityTableContainerSx, border: '1px solid #e2e8f0', borderRadius: 2 }}>
                     <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1020 }}>
                       <TableHead sx={{ '& .MuiTableCell-head': { borderRight: '1px solid rgba(255,255,255,0.35)' }, '& .MuiTableCell-head:last-child': { borderRight: 0 } }}>
                         <TableRow>

@@ -82,22 +82,22 @@ test('empty review panel stays hidden and appears when a pending proposal arrive
   await waitFor(() => expect(loaded).toHaveBeenCalledWith([]));
   expect(container).toBeEmptyDOMElement();
   rerender(<ActionItemChangeReviewPanel {...props} refreshKey={2} />);
-  expect(await screen.findByText('1 pendientes')).toBeTruthy();
+  expect(await screen.findByText('1 pendiente')).toBeTruthy();
 });
 
 test('a failed request can be retried without changing or approving activities', async () => {
   api.listItemChanges.mockRejectedValueOnce(new Error('Network Error'));
   render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'planeacion_efectividad' }} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
-  expect(await screen.findByText('1 pendientes')).toBeTruthy();
+  expect(await screen.findByText('1 pendiente')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(api.approveItemChange).not.toHaveBeenCalled();
 });
 
 test('a different plan never displays pending reviews retained from the previous plan', async () => {
   const { rerender } = render(<ActionItemChangeReviewPanel planId="plan" user={{ role: 'administrador' }} />);
-  await screen.findByText('1 pendientes');
+  await screen.findByText('1 pendiente');
   api.listItemChanges.mockImplementationOnce(() => new Promise(() => {}));
   rerender(<ActionItemChangeReviewPanel planId="other-plan" user={{ role: 'administrador' }} />);
-  expect(screen.queryByText('1 pendientes')).toBeNull();
+  expect(screen.queryByText('1 pendiente')).toBeNull();
 });

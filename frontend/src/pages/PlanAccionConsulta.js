@@ -1,5 +1,5 @@
 import ActivityTableText from '../components/ActivityTableText';
-import useActivityTableSelection, { compactActivityTableSx } from '../utils/useActivityTableSelection';
+import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { chatChannelMessages, planningChatPeers } from '../utils/actionPlanChatChannels';
 import AdminActionPlanChatRecipient from '../components/AdminActionPlanChatRecipient';
@@ -1970,7 +1970,7 @@ export default function PlanAccionConsulta({
 
         {activityViewTab === 'minutes' ? (
           <>
-          <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
+          <TableContainer sx={activityTableContainerSx}>
             <Table stickyHeader size="small" sx={{ minWidth: 980 }}>
               <TableHead>
                 <TableRow>
@@ -2125,7 +2125,7 @@ export default function PlanAccionConsulta({
           </>
         ) : activityViewTab === 'responsible' ? (
           <>
-          <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
+          <TableContainer sx={activityTableContainerSx}>
           <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1040 }}>
             <TableHead>
               <TableRow>
@@ -2672,7 +2672,7 @@ export default function PlanAccionConsulta({
         ) : (
           /* TABLA DE ACTIVIDADES EN CORRESPONSABILIDAD */
           <>
-          <TableContainer sx={{ maxHeight: '65vh', overflowX: 'auto' }}>
+          <TableContainer sx={activityTableContainerSx}>
             <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, minWidth: 1040 }}>
               <TableHead>
                 <TableRow>

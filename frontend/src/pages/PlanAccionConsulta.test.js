@@ -19,6 +19,8 @@ test('lists every activity without pagination and keeps the clicked row selected
   expect(await screen.findByText('Actividad completa 12')).toBeTruthy();
   expect(screen.queryByText('Filas por página:')).toBeNull();
   const row = screen.getByText('Actividad completa 1').closest('tr');
+  const container = row.closest('.MuiTableContainer-root');
+  expect(container).toHaveStyle({ maxHeight: 'none', overflowX: 'auto', overflowY: 'hidden' });
   fireEvent.click(row);
   fireEvent.mouseLeave(row);
   expect(row).toHaveAttribute('aria-selected', 'true');
