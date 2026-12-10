@@ -1,3 +1,4 @@
+import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { actionPlanMinuteRichText } from '../utils/actionPlanMinuteRichText';
 import { ACTION_PLAN_MINUTE_KINDS, actionPlanMinuteKind, actionPlanMinuteConfig } from '../utils/actionPlanMinuteKind';
 import ActionItemChangeReviewPanel from '../components/ActionItemChangeReviewPanel';
@@ -3616,7 +3617,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           minuteId: v.id,
           meetingId: m.id,
           meetingTitle: m.title || 'Reunión de Concertación / Seguimiento',
-          meetingType: m.meeting_type || 'concertation',
+          meetingType: actionPlanMinuteRepositoryType(m, detail?.term?.monitoringPeriods || []),
           meetingDate: m.starts_at || m.meeting_date || m.created_at,
           version: v.version || 1,
           status: v.status || 'draft',
@@ -3632,7 +3633,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           minuteId: null,
           meetingId: m.id,
           meetingTitle: m.title || 'Reunión de Concertación',
-          meetingType: m.meeting_type || 'concertation',
+          meetingType: actionPlanMinuteRepositoryType(m, detail?.term?.monitoringPeriods || []),
           meetingDate: m.starts_at || m.created_at,
           version: 1,
           status: m.status || 'draft',
@@ -6684,7 +6685,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               <TableCell align="center" sx={{ verticalAlign: 'middle', py: 1.2 }}>
                                 <Chip
                                   size="small"
-                                  label={acta.meetingType === 'concertation' ? 'Concertación' : 'Seguimiento'}
+                                  label={actionPlanMinuteRepositoryLabel(acta.meetingType)}
                                   sx={{
                                     fontWeight: 750,
                                     fontSize: 10,

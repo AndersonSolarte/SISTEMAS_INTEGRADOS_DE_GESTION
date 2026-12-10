@@ -15,3 +15,19 @@ export const actionPlanMinuteKind = (meeting = {}, periods = []) => {
 };
 
 export const actionPlanMinuteConfig = (kind) => ACTION_PLAN_MINUTE_KINDS.find((entry) => entry.value === kind) || ACTION_PLAN_MINUTE_KINDS[0];
+
+// Repository tables consume the persisted meeting type, not its display title.
+export const actionPlanMinuteRepositoryType = (meeting = {}, periods = []) => {
+  const raw = meeting.type || meeting.meeting_type;
+  if (['monitoring_s1', 'monitoring_s2'].includes(raw)) return raw;
+  if (raw === 'monitoring') {
+    const kind = actionPlanMinuteKind({ ...meeting, type: raw }, periods);
+    return kind === 'formulation' ? 'monitoring' : kind;
+  }
+  return 'concertation';
+};
+
+export const actionPlanMinuteRepositoryLabel = (type) => ({
+  concertation: 'Concertación', monitoring: 'Seguimiento',
+  monitoring_s1: 'Seguimiento 1', monitoring_s2: 'Seguimiento 2'
+}[type] || 'Concertación');

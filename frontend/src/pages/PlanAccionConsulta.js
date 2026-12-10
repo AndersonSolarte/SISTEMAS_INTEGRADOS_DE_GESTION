@@ -1,3 +1,4 @@
+import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
 import { chatChannelMessages, planningChatPeers } from '../utils/actionPlanChatChannels';
 import AdminActionPlanChatRecipient from '../components/AdminActionPlanChatRecipient';
 import { uploadEvidenceBatch } from '../utils/uploadEvidenceBatch';
@@ -782,7 +783,7 @@ export default function PlanAccionConsulta({
           minuteId: v.id,
           meetingId: m.id,
           meetingTitle: m.title || 'Reunión de Concertación / Seguimiento',
-          meetingType: m.meeting_type || 'concertation',
+          meetingType: actionPlanMinuteRepositoryType(m, selectedPlan?.term?.monitoringPeriods || []),
           meetingDate: m.starts_at || m.meeting_date || m.created_at,
           version: v.version || 1,
           status: v.status || 'draft',
@@ -831,7 +832,7 @@ export default function PlanAccionConsulta({
 
   // Fecha oficial de formalización del acta y activación del plan
   const formalizationDate = useMemo(() => {
-    const finalizedActa = planActas.find((a) => a.status === 'finalized' && a.finalizedAt);
+    const finalizedActa = planActas.find((a) => a.meetingType === 'concertation' && a.status === 'finalized' && a.finalizedAt);
     return finalizedActa?.finalizedAt || (selectedPlan?.status === 'active' ? selectedPlan?.updated_at : null);
   }, [planActas, selectedPlan]);
 
@@ -2037,7 +2038,7 @@ export default function PlanAccionConsulta({
                       <TableCell align="center" sx={{ verticalAlign: 'middle', py: 1.2 }}>
                         <Chip
                           size="small"
-                          label={acta.meetingType === 'concertation' ? 'Concertación' : 'Seguimiento'}
+                          label={actionPlanMinuteRepositoryLabel(acta.meetingType)}
                           sx={{
                             fontWeight: 750,
                             fontSize: 10,
@@ -3967,7 +3968,7 @@ export default function PlanAccionConsulta({
                           <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.3 }}>
                             <Chip
                               size="small"
-                              label={acta.meetingType === 'concertation' ? 'Concertación' : 'Seguimiento'}
+                              label={actionPlanMinuteRepositoryLabel(acta.meetingType)}
                               sx={{
                                 height: 18,
                                 fontSize: 10,

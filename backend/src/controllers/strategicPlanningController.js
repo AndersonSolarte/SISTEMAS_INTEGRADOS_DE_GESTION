@@ -1,3 +1,4 @@
+const { CONCERTATION_TYPES, isConcertationMeeting, latestConcertationMeeting } = require('../services/actionPlanConcertationPolicy');
 const { minuteKind, periodForKind } = require('../services/actionPlanMinuteKind');
 const { generateMonitoringMinute } = require('../services/actionPlanMonitoringWriting');
 const fs = require('fs');
@@ -839,7 +840,7 @@ const getMyActionPlans = wrap(async (req, res) => {
   const result = plans.map((plan) => {
     const plain = plan.toJSON();
     const meetings = plain.meetings || [];
-    const latestMeeting = meetings[0] || null;
+    const latestMeeting = latestConcertationMeeting(meetings);
     const latestMinute = (latestMeeting?.minuteVersions || []).sort((a, b) => Number(b.version) - Number(a.version))[0] || null;
     const isSigning = latestMinute?.status === 'signing';
     const isFinalized = latestMinute?.status === 'finalized' || latestMeeting?.status === 'formalized';
@@ -1724,6 +1725,10 @@ const transitionActionPlan = wrap(async (req, res) => {
   if (!isLeader && !isPlanningAdmin) {
     throw Object.assign(new Error('No tiene permisos para modificar el estado de este Plan de Acción.'), { statusCode: 403 });
   }
+  if (req.body.action === 'activate') {
+    const enablingMeeting = await StrategicMeeting.findOne({ where: { action_plan_id: actionPlan.id, type: { [Op.in]: CONCERTATION_TYPES } } });
+    if (!enablingMeeting) throw Object.assign(new Error('La ejecución requiere el acta de concertación del Plan de Acción. Las actas de seguimiento no habilitan el plan.'), { statusCode: 409 });
+  }
   const updated = await transitionPlan({ req, actionPlan, action: req.body.action, comment: req.body.comment, metadata: req.body.metadata });
 
   if (req.body.action === 'request_owner_adjustments') {
@@ -1742,7 +1747,7 @@ const transitionActionPlan = wrap(async (req, res) => {
 
       // 1. Trazabilidad automática en el Acta COM-IF-FR-002
       const latestMeeting = await StrategicMeeting.findOne({
-        where: { action_plan_id: actionPlan.id },
+        where: { action_plan_id: actionPlan.id, type: { [Op.in]: CONCERTATION_TYPES } },
         order: [['starts_at', 'DESC'], ['created_at', 'DESC']],
         include: [{ model: StrategicMinuteVersion, as: 'minuteVersions' }]
       });
@@ -1845,7 +1850,7 @@ const transitionActionPlan = wrap(async (req, res) => {
 
       // 1. Registrar respuesta en el desarrollo del Acta
       const latestMeeting = await StrategicMeeting.findOne({
-        where: { action_plan_id: actionPlan.id },
+        where: { action_plan_id: actionPlan.id, type: { [Op.in]: CONCERTATION_TYPES } },
         order: [['starts_at', 'DESC'], ['created_at', 'DESC']],
         include: [{ model: StrategicMinuteVersion, as: 'minuteVersions' }]
       });
@@ -1966,7 +1971,7 @@ const transitionActionPlan = wrap(async (req, res) => {
 
       // 2. Obtener la última reunión y versión del acta
       const latestMeeting = await StrategicMeeting.findOne({
-        where: { action_plan_id: actionPlan.id },
+        where: { action_plan_id: actionPlan.id, type: { [Op.in]: CONCERTATION_TYPES } },
         order: [['starts_at', 'DESC'], ['created_at', 'DESC']],
         include: [{ model: StrategicMinuteVersion, as: 'minuteVersions' }]
       });
@@ -2755,7 +2760,7 @@ const publishMinute = wrap(async (req, res) => {
   const meeting = await StrategicMeeting.findByPk(minute.meeting_id, {
     include: [{ model: StrategicMeetingParticipant, as: 'participants' }]
   });
-  if (meeting?.action_plan_id) {
+  if (meeting?.action_plan_id && isConcertationMeeting(meeting)) {
     const actionPlan = await StrategicActionPlan.findByPk(meeting.action_plan_id);
     if (actionPlan && !['owner_validation', 'active', 'monitoring', 'closed'].includes(actionPlan.status)) {
       const prevStatus = actionPlan.status;
@@ -3073,7 +3078,7 @@ const finalizeAndSyncMinuteInternal = async (minuteId, { req = null, userId = nu
   });
 
   // Activar automáticamente el Plan de Acción en Ejecución Oficial tras formalizarse el acta
-  if (meeting?.actionPlan) {
+  if (meeting?.actionPlan && isConcertationMeeting(meeting)) {
     const fullPlan = await StrategicActionPlan.findByPk(meeting.actionPlan.id);
     if (fullPlan && ['owner_validation', 'formulation', 'preliminary_minutes', 'technical_review'].includes(fullPlan.status)) {
       const prevPlanStatus = fullPlan.status;

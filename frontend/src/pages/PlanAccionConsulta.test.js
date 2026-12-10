@@ -60,3 +60,14 @@ test('institutional read-only previews remain independent of the personal select
   expect(strategicPlanningService.getMyActionPlans).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Cambiar de plan')).toBeNull();
 });
+
+test('the action-plan minutes module lists concertation, S1 and S2 with their own repository links', async () => {
+  const meetings = ['formulation', 'monitoring_s1', 'monitoring_s2'].map((type, index) => ({ id: `meeting-${index}`, type, title: `Documento ${index}`, starts_at: '2026-12-10T10:00:00Z', minuteVersions: [{ id: `minute-${index}`, version: 1, status: 'draft', content: { drive_file_url: `https://example.invalid/minute-${index}` } }] }));
+  render(<MemoryRouter><PlanAccionConsulta readOnly initialPlanData={{ ...plans[0], status: 'closed', meetings }} /></MemoryRouter>);
+  fireEvent.click(await screen.findByText('ACTAS DE REUNIÓN'));
+  expect(await screen.findByText('Seguimiento 1')).toBeTruthy();
+  expect(await screen.findByText('Seguimiento 2')).toBeTruthy();
+  expect(await screen.findByText('Concertación')).toBeTruthy();
+  expect(screen.getByText('Documento 1')).toBeTruthy();
+  expect(screen.getByText('Documento 2')).toBeTruthy();
+});

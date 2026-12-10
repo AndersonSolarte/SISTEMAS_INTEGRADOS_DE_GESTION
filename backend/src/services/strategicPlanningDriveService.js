@@ -500,6 +500,9 @@ const syncMinute = async (minuteId, forceRegenerate = true) => {
       contentHash: minute.content_hash,
       version: String(minute.version),
       meetingDate: meetingDate,
+      meetingType: meeting.type || 'formulation',
+      monitoringPeriodId: String(meeting.monitoring_period_id || ''),
+      termYear: String(actionPlan?.term?.year || ''),
       actionPlanCode: actionPlan?.code || ''
     }
   };
