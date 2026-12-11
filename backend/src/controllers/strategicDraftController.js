@@ -18,6 +18,7 @@ const list = wrap(async (req, res) => {
 });
 const get = wrap(async (req, res) => { const row = await load(req.params.id); authorize(req.user, row); res.json({ success: true, data: { ...row.toJSON(), updated_at: row.updatedAt } }); });
 const update = wrap(async (req, res) => {
+  let minuteId = null;
   const row = await sequelize.transaction(async transaction => {
     const meeting = await load(req.params.id, transaction); authorize(req.user, meeting); assertDraft(meeting); assertVersion(meeting, req.body.expected_updated_at);
     const patch = draftPatch(req.body.changes || {});
@@ -26,6 +27,7 @@ const update = wrap(async (req, res) => {
     // Keep the very same draft version used by preview, Drive and the signing workflow.
     const minute = await StrategicMinuteVersion.findOne({ where: { meeting_id: meeting.id }, order: [['version', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     if (minute) {
+      minuteId = minute.id;
       assertDraft({ status: meeting.status, minuteVersions: [minute] });
       const { minutePayload } = require('./strategicPlanningController');
       const content = await minutePayload(meeting, transaction);
@@ -34,7 +36,14 @@ const update = wrap(async (req, res) => {
     await StrategicAuditEvent.create({ actor_user_id: req.user.id, action: 'meeting.draft.collaborative_update', entity_type: 'meeting', entity_id: meeting.id, previous_value: previous, new_value: patch }, { transaction });
     return meeting;
   });
-  res.json({ success: true, data: { ...row.toJSON(), updated_at: row.updatedAt } });
+  let driveSync = { queued: false };
+  if (minuteId) {
+    try {
+      await require('../services/strategicPlanningDriveService').requestMinuteDriveSync(minuteId, req.user.id);
+      driveSync = { queued: true };
+    } catch (error) { console.warn('[Collaborative minute] Sincronización pendiente:', error.message); }
+  }
+  res.json({ success: true, data: { ...row.toJSON(), updated_at: row.updatedAt, drive_sync: driveSync } });
 });
 async function notifyDraft(meetingId, actorId) {
   return sequelize.transaction(async transaction => {

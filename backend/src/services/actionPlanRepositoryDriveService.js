@@ -1,3 +1,4 @@
+const { withStrategicDriveLock } = require('./strategicDriveLocks');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -12,7 +13,6 @@ const {
 const { Op } = require('sequelize');
 const { generatePlanAccionBuffer } = require('./planAccionExportService');
 const { listTermDependencies } = require('./strategicTermDependencyService');
-const { ensureMinuteFinalPdfBuffer } = require('./strategicMinutePdfService');
 const {
   getActiveIndicators,
   getIndicatorFolderName,
@@ -184,22 +184,31 @@ const repositoryPropertyValue = (key) => {
 const findByRepositoryKey = async (drive, parentId, key, mimeType, expectedName = '', { allowPrefix = true } = {}) => {
   const propertyValue = repositoryPropertyValue(key);
   const mimeQuery = mimeType ? ` and mimeType='${driveEscape(mimeType)}'` : '';
+  const keyQuery = mimeType === DRIVE_FOLDER
+    ? `(appProperties has { key='${REPOSITORY_PROPERTY}' and value='${driveEscape(propertyValue)}' } or appProperties has { key='siacPeiKey' and value='${driveEscape(propertyValue)}' })`
+    : `appProperties has { key='${REPOSITORY_PROPERTY}' and value='${driveEscape(propertyValue)}' }`;
+
   const response = await drive.files.list({
-    q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and appProperties has { key='${REPOSITORY_PROPERTY}' and value='${driveEscape(propertyValue)}' }`,
+    q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and ${keyQuery}`,
     fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)', spaces: 'drive',
-    supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 2
+    supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 100, orderBy: 'createdTime'
   });
   if (response.data.files?.[0]) return response.data.files[0];
 
   // Compatibilidad de transición: la primera sincronización pudo ejecutarse con
   // otra identidad de Google. appProperties son privadas para la aplicación que
   // las creó, por lo que también reconocemos el elemento por nombre y carpeta.
-  const safeName = repositoryName(expectedName, 180);
+  const safeName = repositoryName(expectedName, mimeType === DRIVE_FOLDER ? 240 : 180);
   if (!safeName) return null;
+  const oldFolderName = safeName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  const nameQuery = mimeType === DRIVE_FOLDER
+    ? `(name='${driveEscape(safeName)}' or name='${driveEscape(oldFolderName)}')`
+    : `name='${driveEscape(safeName)}'`;
   const byName = await drive.files.list({
-    q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and name='${driveEscape(safeName)}'`,
+    q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and ${nameQuery}`,
     fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)', spaces: 'drive',
-    supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 2
+    supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 100, orderBy: 'createdTime'
   });
   if (byName.data.files?.[0]) return byName.data.files[0];
 
@@ -209,14 +218,16 @@ const findByRepositoryKey = async (drive, parentId, key, mimeType, expectedName 
     const byPrefix = await drive.files.list({
       q: `'${driveEscape(parentId)}' in parents and trashed=false${mimeQuery} and name contains '${driveEscape(prefix)}'`,
       fields: 'files(id,name,mimeType,parents,appProperties,webViewLink)', spaces: 'drive',
-      supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 2
+      supportsAllDrives: true, includeItemsFromAllDrives: true, pageSize: 100, orderBy: 'createdTime'
     });
-    if (byPrefix.data.files?.[0]) return byPrefix.data.files[0];
+    const candidates = byPrefix.data.files || [];
+    if (mimeType !== DRIVE_FOLDER && candidates[0]) return candidates[0];
+    if (candidates.length === 1 && safeName.startsWith(candidates[0].name)) return candidates[0];
   }
   return null;
 };
 
-const ensureFolder = async (drive, { parentId, name, key, legacyParentIds = [] }, counters) => {
+const ensureFolder = async (drive, { parentId, name, key, legacyParentIds = [] }, counters) => withStrategicDriveLock('folder:' + parentId + ':' + repositoryPropertyValue(key), async () => {
   const desiredName = repositoryName(name);
   const propertyValue = repositoryPropertyValue(key);
   let found = await findByRepositoryKey(drive, parentId, key, DRIVE_FOLDER, desiredName);
@@ -254,7 +265,7 @@ const ensureFolder = async (drive, { parentId, name, key, legacyParentIds = [] }
   });
   counters.folders_created += 1;
   return created.data.id;
-};
+});
 
 const upsertFile = async (drive, { parentId, name, key, mimeType, buffer, hash, immutable = false }, counters) => {
   const found = await findByRepositoryKey(drive, parentId, key, null, name, { allowPrefix: !immutable });
@@ -872,38 +883,13 @@ const syncActionPlanRepositoryTerm = async (termId) => {
   }
 
   for (const context of planContexts) {
-    const { actionPlan, minutesFolder, officialFolder, activityFolders } = context;
+    const { actionPlan, officialFolder, activityFolders } = context;
     await syncVersionedOfficialWorkbook(actionPlan.id, { drive, parentId: officialFolder, counters, year: term.year });
 
-    const usedMinuteNames = new Set();
     for (const meeting of actionPlan.meetings || []) {
       for (const minute of meeting.minuteVersions || []) {
-        const buffer = await ensureMinuteFinalPdfBuffer(minute);
-        if (!buffer) continue;
-        const meetingDate = meeting.starts_at && !Number.isNaN(new Date(meeting.starts_at).getTime())
-          ? new Date(meeting.starts_at).toISOString().slice(0, 10)
-          : String(minute.finalized_at || minute.created_at || '').slice(0, 10);
-        const minuteTitle = String(meeting.title || minute.content?.title || minute.content?.header?.title || minute.content?.meeting?.title || '').trim();
-        const baseMinuteLabel = minuteTitle
-          ? `${repositoryName(minuteTitle, 160)}.pdf`
-          : `ACTA_${meetingDate || term.year}.pdf`;
-        let minuteLabel = baseMinuteLabel;
-        let dup = 2;
-        while (usedMinuteNames.has(minuteLabel.toLowerCase())) {
-          const ext = path.extname(baseMinuteLabel);
-          const baseNoExt = baseMinuteLabel.slice(0, -ext.length);
-          minuteLabel = `${baseNoExt} (${dup})${ext}`;
-          dup += 1;
-        }
-        usedMinuteNames.add(minuteLabel.toLowerCase());
-        const driveFileId = await upsertFile(drive, {
-          parentId: minutesFolder, name: minuteLabel,
-          key: `action-repository:minute:${minute.id}`, mimeType: 'application/pdf', buffer,
-          hash: minute.final_pdf_hash || contentHash(buffer)
-        }, counters);
-        if (driveFileId && minute.drive_file_id !== driveFileId) {
-          await minute.update({ drive_file_id: driveFileId });
-        }
+        const result = await require('./strategicPlanningDriveService').syncMinute(minute.id);
+        if (result.id) counters[result.created ? 'files_created' : 'files_updated'] += 1;
         counters.minutes += 1;
       }
     }
@@ -1123,5 +1109,6 @@ module.exports = {
   hasUsableActionRepositoryOAuth,
   repositoryPropertyValue,
   REPOSITORY_PROPERTY,
-  MAX_APP_PROPERTY_BYTES
+  MAX_APP_PROPERTY_BYTES,
+  ensureActionRepositoryFolder: ensureFolder
 };

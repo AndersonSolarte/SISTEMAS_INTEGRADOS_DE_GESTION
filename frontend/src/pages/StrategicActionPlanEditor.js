@@ -1,3 +1,4 @@
+import { minuteDriveSynchronized } from '../utils/minuteDriveStatus';
 import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
@@ -5577,7 +5578,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         </Typography>
                       </Stack>
                       <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
-                        {latestMinute?.drive_file_id && !latestMinute?.content?.storage_quota_limited ? (
+                        {minuteDriveSynchronized(latestMinute) ? (
                           <Chip
                             size="small"
                             icon={<CheckCircle sx={{ color: '#16a34a !important', fontSize: 16 }} />}
@@ -5597,6 +5598,9 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                               '& .MuiChip-icon': { ml: 0.5 }
                             }}
                           />
+                        ) : latestMinute?.content?.drive_sync_status === 'pending' || latestMinute?.content?.drive_sync_status === 'error' || (latestMinute?.content?.drive_synced_hash && latestMinute.content.drive_synced_hash !== latestMinute.content_hash) ? (
+                          <Chip size="small" icon={<Sync sx={{ fontSize: 16 }} />} label="Sincronización pendiente con Drive"
+                            sx={{ bgcolor: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', fontWeight: 750, height: 24 }} />
                         ) : (latestMinute?.content?.storage_quota_limited || (latestMinute?.content?.drive_folder_id && !latestMinute?.drive_file_id)) ? (
                           <Tooltip title="La carpeta institucional está lista en Google Drive. Para subir directamente el archivo PDF, configure el Refresh Token OAuth (PLAN_ACTION_GOOGLE_REFRESH_TOKEN) en el servidor.">
                             <Chip

@@ -3,9 +3,11 @@ const assert = require('node:assert/strict');
 const repository = require('./actionPlanRepositoryDriveService');
 const pdf = require('./strategicMinutePdfService');
 const { StrategicMinuteVersion } = require('../models');
+const { sequelize } = require('../config/database');
 
 test('concertation, S1 and S2 sync independent PDFs to the selected annual plan minutes folder', async () => {
-  const original = [repository.buildActionRepositoryDriveClient, pdf.ensureMinuteFinalPdfBuffer, StrategicMinuteVersion.findByPk];
+  const original = [repository.buildActionRepositoryDriveClient, pdf.ensureMinuteFinalPdfBuffer, StrategicMinuteVersion.findByPk, sequelize.transaction];
+  sequelize.transaction = async work => work({ LOCK: { UPDATE: true } });
   const servicePath = require.resolve('./strategicPlanningDriveService');
   const previousModule = require.cache[servicePath];
   const created = [];
@@ -51,7 +53,7 @@ test('concertation, S1 and S2 sync independent PDFs to the selected annual plan 
     }
     assert.equal(new Set(created.map((file) => file.id)).size, 3);
   } finally {
-    [repository.buildActionRepositoryDriveClient, pdf.ensureMinuteFinalPdfBuffer, StrategicMinuteVersion.findByPk] = original;
+    [repository.buildActionRepositoryDriveClient, pdf.ensureMinuteFinalPdfBuffer, StrategicMinuteVersion.findByPk, sequelize.transaction] = original;
     delete require.cache[servicePath];
     if (previousModule) require.cache[servicePath] = previousModule;
   }

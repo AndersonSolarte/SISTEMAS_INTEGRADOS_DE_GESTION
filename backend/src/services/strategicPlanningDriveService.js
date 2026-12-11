@@ -1,3 +1,5 @@
+const { sequelize } = require('../config/database');
+const { withStrategicDriveLock } = require('./strategicDriveLocks');
 const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
@@ -11,6 +13,7 @@ const {
 } = require('../models');
 const {
   buildActionRepositoryDriveClient,
+  ensureActionRepositoryFolder,
   buildPedFolderName,
   compactFolderName,
   repositoryName,
@@ -33,102 +36,9 @@ const safeName = (value, max = 80) => String(value || 'SIN-CODIGO').normalize('N
   .replace(/[\u0300-\u036f]/g, '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
   .replace(/\s+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, max) || 'SIN-CODIGO';
 
-const findOrCreateFolder = async (drive, { parentId, name, key }) => {
-  const cleanName = repositoryName(name, 240);
-  const escapedName = cleanName.replace(/'/g, "\\'");
-  const escapedSafeName = safeName(cleanName).replace(/'/g, "\\'");
-  const propVal = repositoryPropertyValue(key);
-  const escapedPropVal = String(propVal).replace(/'/g, "\\'");
-  const rawKey = String(key).replace(/'/g, "\\'");
-
-  const response = await drive.files.list({
-    q: `'${parentId}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder' and (` +
-       `name='${escapedName}' or name='${escapedSafeName}' or ` +
-       `appProperties has { key='${REPOSITORY_PROPERTY}' and value='${escapedPropVal}' } or ` +
-       `appProperties has { key='${REPOSITORY_PROPERTY}' and value='${rawKey}' } or ` +
-       `appProperties has { key='siacPeiKey' and value='${rawKey}' })`,
-    fields: 'files(id,name,appProperties)',
-    spaces: 'drive',
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
-    pageSize: 5
-  });
-
-  if (response.data.files?.[0]) {
-    const existing = response.data.files[0];
-    if (cleanName && existing.name !== cleanName) {
-      try {
-        await drive.files.update({
-          fileId: existing.id,
-          requestBody: {
-            name: cleanName,
-            appProperties: {
-              ...(existing.appProperties || {}),
-              [REPOSITORY_PROPERTY]: propVal,
-              siacPeiKey: propVal
-            }
-          },
-          fields: 'id,name',
-          supportsAllDrives: true
-        });
-      } catch (renameErr) {
-        console.warn(`[StrategicDrive] No se pudo actualizar nombre de carpeta ${existing.id} a "${cleanName}":`, renameErr.message);
-      }
-    }
-    return existing.id;
-  }
-
-  // Si no se encontró por coincidencia exacta (ej. fue truncada previamente a 48 caracteres), buscar por prefijo
-  if (cleanName.length > 35) {
-    const prefix = cleanName.slice(0, 35).replace(/'/g, "\\'");
-    try {
-      const prefixSearch = await drive.files.list({
-        q: `'${parentId}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder' and name contains '${prefix}'`,
-        fields: 'files(id,name,appProperties)',
-        spaces: 'drive',
-        supportsAllDrives: true,
-        includeItemsFromAllDrives: true,
-        pageSize: 5
-      });
-      if (prefixSearch.data.files?.[0]) {
-        const existing = prefixSearch.data.files[0];
-        try {
-          await drive.files.update({
-            fileId: existing.id,
-            requestBody: {
-              name: cleanName,
-              appProperties: {
-                ...(existing.appProperties || {}),
-                [REPOSITORY_PROPERTY]: propVal,
-                siacPeiKey: propVal
-              }
-            },
-            fields: 'id,name',
-            supportsAllDrives: true
-          });
-        } catch (renameErr) {
-          console.warn(`[StrategicDrive] No se pudo renombrar carpeta prefijo ${existing.id} a "${cleanName}":`, renameErr.message);
-        }
-        return existing.id;
-      }
-    } catch (_) {}
-  }
-
-  const created = await drive.files.create({
-    requestBody: {
-      name: cleanName || safeName(name),
-      mimeType: 'application/vnd.google-apps.folder',
-      parents: [parentId],
-      appProperties: {
-        [REPOSITORY_PROPERTY]: propVal,
-        siacPeiKey: propVal
-      }
-    },
-    fields: 'id',
-    supportsAllDrives: true
-  });
-  return created.data.id;
-};
+const findOrCreateFolder = (drive, parameters) => ensureActionRepositoryFolder(drive, parameters, {
+  folders_created: 0, folders_updated: 0, folders_existing: 0
+});
 
 const ensureEvidenceFolder = async (drive, evidence, options = {}) => {
   const item = await StrategicActionItem.findByPk(evidence.action_item_id, {
@@ -456,7 +366,16 @@ const syncEvidence = async (evidenceId, options = {}) => {
   };
 };
 
-const syncMinute = async (minuteId, forceRegenerate = true) => {
+const writeMinuteDriveMetadata = (minuteId, metadata, fileId) => sequelize.transaction(async transaction => {
+  const current = await StrategicMinuteVersion.findByPk(minuteId, { transaction, lock: transaction.LOCK.UPDATE });
+  if (!current) return;
+  const state = metadata.drive_synced_hash && current.content_hash !== metadata.drive_synced_hash
+    ? { ...metadata, drive_sync_status: 'pending' } : metadata;
+  await current.update({ ...(fileId !== undefined ? { drive_file_id: fileId } : {}),
+    content: { ...(current.content || {}), ...state } }, { transaction });
+});
+
+const syncMinute = (minuteId, forceRegenerate = true) => withStrategicDriveLock('minute:' + minuteId, async () => {
   const minute = await StrategicMinuteVersion.findByPk(minuteId, {
     include: [{
       model: StrategicMeeting, as: 'meeting',
@@ -469,6 +388,8 @@ const syncMinute = async (minuteId, forceRegenerate = true) => {
       }]
     }]
   });
+  if (!minute || minute.meeting?.actionPlan?.deleted_at) return { skipped: true };
+  const uploadedHash = minute.content_hash;
   const { ensureMinuteFinalPdfBuffer } = require('./strategicMinutePdfService');
   const buffer = await ensureMinuteFinalPdfBuffer(minute, forceRegenerate);
   if (!buffer || !Buffer.isBuffer(buffer)) {
@@ -518,21 +439,30 @@ const syncMinute = async (minuteId, forceRegenerate = true) => {
 
   let response = null;
   let storageQuotaLimited = false;
+  let existingFileId = minute.drive_file_id;
+  if (!existingFileId) {
+    const recovered = await drive.files.list({
+      q: `trashed=false and (appProperties has { key='siacPeiMinuteId' and value='${String(minute.id).replace(/'/g, "\\'")}' } or appProperties has { key='siacActionRepositoryKey' and value='action-repository:minute:${String(minute.id).replace(/'/g, "\\'")}' })`,
+      fields: 'files(id)', pageSize: 10, orderBy: 'createdTime', supportsAllDrives: true, includeItemsFromAllDrives: true
+    });
+    existingFileId = recovered.data.files?.[0]?.id;
+  }
   try {
-    if (minute.drive_file_id) {
+    if (existingFileId) {
       try {
-        const existing = await drive.files.get({ fileId: minute.drive_file_id, fields: 'id,parents,trashed', supportsAllDrives: true });
+        const existing = await drive.files.get({ fileId: existingFileId, fields: 'id,parents,trashed', supportsAllDrives: true });
         const currentParents = existing.data?.parents || [];
         const hasParent = currentParents.includes(folderId);
         response = await drive.files.update({
-          fileId: minute.drive_file_id,
-          ...(hasParent ? {} : { addParents: folderId }),
+          fileId: existingFileId,
+          ...(hasParent ? {} : { addParents: folderId, ...(currentParents.length ? { removeParents: currentParents.join(',') } : {}) }),
           requestBody: { ...requestBody, trashed: false },
           media: { mimeType: 'application/pdf', body: createMediaStream() },
           fields: 'id,webViewLink',
           supportsAllDrives: true
         });
-      } catch (_) {
+      } catch (error) {
+        if (Number(error.response?.status || error.code) !== 404) throw error;
         response = await drive.files.create({
           requestBody: { ...requestBody, parents: [folderId] },
           media: { mimeType: 'application/pdf', body: createMediaStream() },
@@ -553,6 +483,10 @@ const syncMinute = async (minuteId, forceRegenerate = true) => {
     if (msg.includes('storage quota') || msg.includes('Service Accounts do not have storage quota')) {
       console.warn(`[Drive Quota Notice]: La cuenta de servicio no tiene cuota propia al subir el acta PDF "${minuteFileName}". La carpeta permanece creada y lista en Drive.`);
       storageQuotaLimited = true;
+      await writeMinuteDriveMetadata(minute.id, { drive_folder_id: folderId,
+        drive_folder_url: `https://drive.google.com/drive/folders/${folderId}`, storage_quota_limited: true,
+        drive_sync_status: 'error', drive_sync_error: 'Drive no dispone de cuota para subir el PDF con la cuenta configurada.' });
+      throw Object.assign(new Error('No se pudo subir el acta a Drive: la cuenta configurada no dispone de cuota de almacenamiento.'), { code: 'DRIVE_STORAGE_QUOTA' });
     } else {
       throw fileErr;
     }
@@ -560,29 +494,43 @@ const syncMinute = async (minuteId, forceRegenerate = true) => {
 
   const folderWebViewLink = `https://drive.google.com/drive/folders/${folderId}`;
   const fileId = response?.data?.id || null;
-  const webViewLink = response?.data?.webViewLink || null;
+  if (!fileId) throw new Error('Drive no confirmó el archivo PDF del acta. La sincronización permanece pendiente.');
+  const webViewLink = response?.data?.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;
   const updatedContent = {
-    ...(minute.content || {}),
     drive_folder_id: folderId,
     drive_folder_url: folderWebViewLink,
     drive_file_id: fileId,
     drive_file_url: webViewLink,
-    storage_quota_limited: storageQuotaLimited
+    storage_quota_limited: storageQuotaLimited,
+    drive_synced_hash: uploadedHash, drive_synced_at: new Date().toISOString(),
+    drive_sync_status: 'synced', drive_sync_error: null
   };
-  await minute.update({ drive_file_id: fileId, content: updatedContent });
+  await writeMinuteDriveMetadata(minute.id, updatedContent, fileId);
   return {
     id: fileId,
+    created: !existingFileId,
     folderId,
     fileName: minuteFileName,
     webViewLink,
     folderWebViewLink,
     storageQuotaLimited
   };
-};
+});
 
 const enqueueSync = async ({ entityType = 'evidence', entityId, operation = 'upsert', payload = {}, createdBy = null }) => {
-  const existing = await StrategicSyncJob.findOne({ where: { entity_type: entityType, entity_id: entityId, operation, status: { [Op.in]: ['queued', 'processing'] } } });
-  return existing || StrategicSyncJob.create({ entity_type: entityType, entity_id: entityId, operation, payload, created_by: createdBy });
+  return withStrategicDriveLock(`queue:${entityType}:${entityId}:${operation}`, async () => {
+    const existing = await StrategicSyncJob.findOne({ where: { entity_type: entityType, entity_id: entityId, operation,
+      status: { [Op.in]: entityType === 'minute' ? ['queued'] : ['queued', 'processing'] } } });
+    if (existing && entityType === 'minute') await existing.update({ next_attempt_at: null });
+    return existing || StrategicSyncJob.create({ entity_type: entityType, entity_id: entityId, operation, payload, created_by: createdBy });
+  });
+};
+
+const requestMinuteDriveSync = async (minuteId, createdBy = null) => {
+  const job = await enqueueSync({ entityType: 'minute', entityId: minuteId, createdBy });
+  await writeMinuteDriveMetadata(minuteId, { drive_sync_status: 'pending', drive_sync_error: null });
+  setImmediate(() => processOneSyncJob(job.id).catch(error => console.warn('[Minute Drive] Reintento persistido:', error.message)));
+  return job;
 };
 
 // Consolida varios cambios cercanos del mismo año en una sola sincronización.
@@ -607,14 +555,22 @@ const enqueueActionRepositorySync = async ({ termId, reason = 'data_changed', cr
   });
 };
 
-const processOneSyncJob = async () => {
+const activeMinuteJobs = new Set();
+const processOneSyncJob = async (jobId = null, minuteId = null) => {
   const now = new Date();
-  const job = await StrategicSyncJob.findOne({
-    where: { status: 'queued', [Op.or]: [{ next_attempt_at: null }, { next_attempt_at: { [Op.lte]: now } }] },
-    order: [['created_at', 'ASC']]
+  const job = await sequelize.transaction(async transaction => {
+    const row = await StrategicSyncJob.findOne({
+      where: { ...(jobId ? { id: jobId } : {}), ...(minuteId ? { entity_type: 'minute', entity_id: minuteId } : {}), [Op.or]: [
+        { status: 'queued', [Op.or]: [{ next_attempt_at: null }, { next_attempt_at: { [Op.lte]: now } }] },
+        { status: 'processing', leased_until: { [Op.lt]: now } }
+      ] }, order: [['created_at', 'ASC']], transaction, lock: transaction.LOCK.UPDATE, skipLocked: true
+    });
+    if (!row || (row.entity_type === 'minute' && activeMinuteJobs.has(String(row.entity_id)))) return null;
+    await row.update({ status: 'processing', leased_until: new Date(Date.now() + 5 * 60 * 1000), attempts: Number(row.attempts || 0) + 1, progress: 10 }, { transaction });
+    return row;
   });
   if (!job) return false;
-  await job.update({ status: 'processing', leased_until: new Date(Date.now() + 5 * 60 * 1000), attempts: Number(job.attempts) + 1, progress: 10 });
+  if (job.entity_type === 'minute') activeMinuteJobs.add(String(job.entity_id));
   try {
     let result = null;
     if (job.entity_type === 'evidence') result = await syncEvidence(job.entity_id);
@@ -638,6 +594,14 @@ const processOneSyncJob = async () => {
     });
     const evidence = job.entity_type === 'evidence' ? await StrategicEvidence.findByPk(job.entity_id) : null;
     if (evidence) await evidence.update({ sync_status: attempts >= 8 ? 'failed' : 'pending' });
+    if (job.entity_type === 'minute') await writeMinuteDriveMetadata(job.entity_id, {
+      drive_sync_status: 'error', drive_sync_error: 'La subida a Drive está pendiente. Se reintentará automáticamente.'
+    });
+  } finally {
+    if (job.entity_type === 'minute') {
+      activeMinuteJobs.delete(String(job.entity_id));
+      setImmediate(() => processOneSyncJob(null, job.entity_id).catch(error => console.warn('[Minute Drive] Reintento pendiente:', error.message)));
+    }
   }
   return true;
 };
@@ -667,4 +631,4 @@ const reconcileTerm = async (termId, createdBy) => {
   return { total: evidence.length, pending: pending.length };
 };
 
-module.exports = { buildWritableDriveClient, enqueueSync, enqueueActionRepositorySync, syncEvidence, syncMinute, reconcileTerm, processOneSyncJob, startStrategicPlanningSyncWorker, safeName, getActivityDriveFolder, ensureActivityFoldersInDrive, getMinutesDriveFolder };
+module.exports = { buildWritableDriveClient, enqueueSync, requestMinuteDriveSync, enqueueActionRepositorySync, syncEvidence, syncMinute, reconcileTerm, processOneSyncJob, startStrategicPlanningSyncWorker, safeName, getActivityDriveFolder, ensureActivityFoldersInDrive, getMinutesDriveFolder };

@@ -1769,7 +1769,7 @@ const transitionActionPlan = wrap(async (req, res) => {
             content: updatedContent,
             content_hash: hashObject(updatedContent)
           });
-          syncMinute(latestMinute.id, true).catch((e) => console.warn('Auto-sync minute tras ajustes:', e.message));
+          await requestMinuteDriveSync(latestMinute.id, req.user.id);
         }
       }
 
@@ -1873,7 +1873,7 @@ const transitionActionPlan = wrap(async (req, res) => {
             content: updatedContent,
             content_hash: hashObject(updatedContent)
           });
-          syncMinute(latestMinute.id, true).catch((e) => console.warn('Auto-sync minute tras respuesta de planeación:', e.message));
+          await requestMinuteDriveSync(latestMinute.id, req.user.id);
         }
       }
 
@@ -2406,7 +2406,7 @@ const createMeeting = wrap(async (req, res) => {
       status: 'draft',
       created_by: req.user.id
     });
-    syncMinute(initialMinute.id, true).catch((e) => console.warn('Auto-sync Drive tras createMeeting:', e.message));
+    await requestMinuteDriveSync(initialMinute.id, req.user.id);
   } catch (syncErr) {
     console.warn('Error inicializando borrador o syncMinute en createMeeting:', syncErr.message);
   }
@@ -2566,7 +2566,7 @@ const updateMeeting = wrap(async (req, res) => {
       else if (version.status !== 'finalized') await version.update({ content: { ...version.content, ...content }, content_hash: hashObject(content) }, { transaction });
       return version.id;
     });
-    syncMinute(syncedMinuteId, true).catch(e => console.warn('Auto-sync Drive tras updateMeeting:', e.message));
+    await requestMinuteDriveSync(syncedMinuteId, req.user.id);
   } catch (syncErr) { console.warn('Error verificando syncMinute en updateMeeting:', syncErr.message); }
 
   await require('./strategicDraftController').notifyDraft(meeting.id, req.user.id);
@@ -3023,7 +3023,7 @@ const finalizeAndSyncMinuteInternal = async (minuteId, { req = null, userId = nu
     } catch (driveErr) {
       driveError = driveErr.message || String(driveErr);
       console.warn('PEI: Sincronización con Drive no completada, encolando tarea:', driveError);
-      await enqueueSync({ entityType: 'minute', entityId: minute.id, createdBy: userId });
+      await requestMinuteDriveSync(minute.id, userId);
     }
     const meeting = await StrategicMeeting.findByPk(minute.meeting_id, {
       include: [{ model: StrategicActionPlan, as: 'actionPlan', attributes: ['term_id'] }]
@@ -3188,7 +3188,7 @@ const finalizeAndSyncMinuteInternal = async (minuteId, { req = null, userId = nu
   } catch (driveErr) {
     driveError = driveErr.message || String(driveErr);
     console.warn('PEI: Sincronización inmediata con Drive no completada, encolando tarea:', driveError);
-    await enqueueSync({ entityType: 'minute', entityId: minute.id, createdBy: userId });
+    await requestMinuteDriveSync(minute.id, userId);
   }
 
   await refreshActionRepository(meeting?.actionPlan?.term_id, req, 'minute_finalized');
