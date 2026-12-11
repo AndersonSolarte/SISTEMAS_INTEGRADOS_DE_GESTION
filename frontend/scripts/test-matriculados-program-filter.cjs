@@ -61,3 +61,34 @@ for (const resolver of resolvers) {
   for (const name of financialTechnologies) assert.equal(context.resolveFaculty(name), faculty);
 }
 console.log('OK: ambas tecnologías quedan en Administrativas en tabla y tarjetas, incluso con fuente incorrecta.');
+
+context.normalizeNumber = (value) => Number(value) || 0;
+context.resolveFacForProg = context.classify;
+context.getFacMeta = () => ({});
+context.matProgramaCache = {
+  '2023-1': { 'TECNOLOGIA EN GESTION FINANCIERA': 8 },
+  '2025-1': { 'TECNOLOGIA EN GESTION FINANCIERA': 0, 'INGENIERIA DE SISTEMAS': 4 },
+  '2026-1': { 'INGENIERIA DE SISTEMAS': 6 },
+  '2026-2': { 'INGENIERIA DE SISTEMAS': 0 }
+};
+context.matriculadosPeriodosDisponibles = Object.keys(context.matProgramaCache);
+vm.runInContext([
+  block('              const buildCompactMatTableData =', '              const { facList, activePeriods } = buildCompactMatTableData();'),
+  'this.buildTable = buildCompactMatTableData;'
+].join('\n'), context);
+context.matFilters = { anios: ['2025', '2026'] };
+let table = context.buildTable();
+assert.equal(table.facList.length, 1);
+assert.equal(table.facList[0].name, 'Ingeniería');
+assert.equal(table.facList[0].programas.length, 1);
+assert.equal(table.activePeriods.join(), '2026-1,2025-1');
+assert.equal(table.facList[0].total, 10);
+context.matFilters = { anios: ['2025', '2026'], programas: ['TECNOLOGIA EN GESTION FINANCIERA'] };
+table = context.buildTable();
+assert.equal(table.facList.length, 0);
+assert.equal(table.activePeriods.length, 0);
+context.matFilters = { programas: ['TECNOLOGIA EN GESTION FINANCIERA'] };
+table = context.buildTable();
+assert.equal(table.facList[0].programas[0].total, 8);
+assert.equal(table.activePeriods.join(), '2023-1');
+console.log('OK: la tabla oculta programas, facultades y períodos sin datos dentro del filtro.');

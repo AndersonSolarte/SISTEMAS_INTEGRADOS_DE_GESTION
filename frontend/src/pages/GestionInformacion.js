@@ -152,6 +152,8 @@ import ActivityDashboard from './ActivityDashboard';
 import SecurityApplicationDashboard from './SecurityApplicationDashboard';
 import PlaneacionEfectividad from './PlaneacionEfectividad';
 import { DatabaseBackupPanel, DatabaseCatalogPanel } from '../components/database-center/DatabaseCenterPanels';
+import { exportMatriculadosTableExcel } from '../utils/matriculadosTableExcelExport';
+import { exportFlujoIngresoExcel } from '../utils/flujoIngresoExcelExport';
 
 function DocFilterPanel({
   label,
@@ -2490,6 +2492,7 @@ function GestionInformacion() {
   const resumenGenderCardRef = useRef(null);
   const resumenProgramTableRef = useRef(null);
   const matRechartsChartRef = useRef(null);
+  const compactMatTableDataRef = useRef({ facList: [], activePeriods: [] });
   const GI_FILTER_LABEL_SX = { mb: 0.6, color: '#475569', fontWeight: 700, fontSize: 12.5 };
   const GI_FILTER_SELECT_SX = {
     width: '100%',
@@ -16261,7 +16264,10 @@ const renderCategoryBars = (items = [], options = {}) => {
           enqueueSnackbar('No se encontró el gráfico para copiar', { variant: 'warning' });
           return;
         }
-        await handleCopyChartNode(matRechartsChartRef.current, '¡Imagen del gráfico copiada al portapapeles! (Ctrl+V para pegar)');
+        const copyMsg = matChartViewMode === 'table'
+          ? '¡Imagen de la tabla copiada al portapapeles! (Ctrl+V para pegar)'
+          : '¡Imagen del gráfico copiada al portapapeles! (Ctrl+V para pegar)';
+        await handleCopyChartNode(matRechartsChartRef.current, copyMsg);
       } catch (err) {
         console.error('Error al copiar gráfico:', err);
         enqueueSnackbar('Error al copiar la imagen del gráfico.', { variant: 'error' });
@@ -16292,6 +16298,29 @@ const renderCategoryBars = (items = [], options = {}) => {
       }
     };
 
+    const handleDownloadTableExcel = () => {
+      try {
+        const { facList, activePeriods } = compactMatTableDataRef.current || {};
+        if (!facList?.length || !activePeriods?.length) {
+          enqueueSnackbar('No hay datos en la tabla para exportar a Excel', { variant: 'warning' });
+          return;
+        }
+        const exported = exportMatriculadosTableExcel({
+          facList,
+          activePeriods,
+          filters: matFilters
+        });
+        if (!exported) {
+          enqueueSnackbar('No hay datos en la tabla para exportar a Excel', { variant: 'warning' });
+          return;
+        }
+        enqueueSnackbar('¡Tabla de matriculados descargada en Excel (.xlsx)!', { variant: 'success', autoHideDuration: 3500 });
+      } catch (err) {
+        console.error('Error al exportar tabla de matriculados a Excel:', err);
+        enqueueSnackbar('Error al generar el archivo Excel de matriculados.', { variant: 'error' });
+      }
+    };
+
     return (
       <Box>
         <Box sx={{ px: 2.2, pb: 0.8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
@@ -16305,11 +16334,15 @@ const renderCategoryBars = (items = [], options = {}) => {
               />
             ) : null}
             <Typography sx={{ fontSize: 10.5, color: '#94a3b8' }}>
-              {hasSelection ? 'Haz clic en la barra para deseleccionar' : 'Haz clic en una barra para filtrar el dashboard'}
+              {matChartViewMode === 'table'
+                ? 'Haz clic en una facultad para desplegar sus programas académicos'
+                : hasSelection
+                  ? 'Haz clic en la barra para deseleccionar'
+                  : 'Haz clic en una barra para filtrar el dashboard'}
             </Typography>
           </Box>
           <Stack direction="row" spacing={0.8} alignItems="center">
-            <Tooltip title="Copiar imagen del gráfico (para pegar con Ctrl+V)">
+            <Tooltip title={matChartViewMode === 'table' ? 'Copiar imagen de la tabla (para pegar con Ctrl+V)' : 'Copiar imagen del gráfico (para pegar con Ctrl+V)'}>
               <IconButton
                 size="small"
                 onClick={handleCopyChartData}
@@ -16326,11 +16359,19 @@ const renderCategoryBars = (items = [], options = {}) => {
                 <ContentCopyIcon sx={{ fontSize: 15 }} />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Descargar imagen del gráfico (PNG)">
+            <Tooltip title={matChartViewMode === 'table' ? 'Descargar tabla en Excel (.xlsx)' : 'Descargar imagen del gráfico (PNG)'}>
               <IconButton
                 size="small"
-                onClick={handleDownloadChartData}
-                sx={{
+                onClick={matChartViewMode === 'table' ? handleDownloadTableExcel : handleDownloadChartData}
+                sx={matChartViewMode === 'table' ? {
+                  bgcolor: '#f0fdf4',
+                  color: '#15803d',
+                  borderRadius: 1.8,
+                  p: 0.6,
+                  border: '1px solid #86efac',
+                  boxShadow: '0 1px 3px rgba(21,128,61,0.12)',
+                  '&:hover': { bgcolor: '#dcfce7', color: '#166534', borderColor: '#4ade80' }
+                } : {
                   bgcolor: '#ffffff',
                   color: '#475569',
                   borderRadius: 1.8,
@@ -16648,7 +16689,7 @@ const renderCategoryBars = (items = [], options = {}) => {
 
                       if (!progMatch) return;
                       const val = normalizeNumber(count);
-                      if (val <= 0) return;
+                      if (val < 1) return;
 
                       const canonProgLabel = getCanonicalProgramMeta(progName).label || progName.trim();
                       const facRawName = resolveFacForProg(progName);
@@ -16679,11 +16720,21 @@ const renderCategoryBars = (items = [], options = {}) => {
                   }))
                   .sort((x, y) => y.total - x.total);
 
-                return { facList, activePeriods };
+                const periodsWithData = activePeriods.filter((period) =>
+                  facList.some((faculty) => faculty.periodTotals[period] >= 1)
+                );
+                return { facList, activePeriods: periodsWithData };
               };
 
               const { facList, activePeriods } = buildCompactMatTableData();
-              const grandTotal = facList.reduce((acc, f) => acc + f.total, 0) || 1;
+              compactMatTableDataRef.current = { facList, activePeriods };
+              const rawGrandTotal = facList.reduce((acc, f) => acc + f.total, 0);
+              const grandTotal = rawGrandTotal || 1;
+              const totalProgramsCount = facList.reduce((acc, f) => acc + f.programas.length, 0);
+              const periodGrandTotals = activePeriods.reduce((acc, p) => {
+                acc[p] = facList.reduce((sum, f) => sum + (f.periodTotals[p] || 0), 0);
+                return acc;
+              }, {});
 
               if (facList.length === 0) {
                 return (
@@ -16703,137 +16754,319 @@ const renderCategoryBars = (items = [], options = {}) => {
                 });
               };
 
-              return (
-                <Box sx={{ px: 1, py: 0.5, maxHeight: 420, overflow: 'auto', '--mat-label-width': { xs: '240px', md: '360px' } }}>
-                  <Table size="small" stickyHeader sx={{
-                    tableLayout: 'fixed',
-                    width: `calc(var(--mat-label-width) + ${activePeriods.length * 86 + 230}px)`,
-                    minWidth: '100%',
-                    '& th, & td': { px: 1, fontVariantNumeric: 'tabular-nums' },
-                    '& th': { whiteSpace: 'nowrap', bgcolor: '#f8fafc' },
-                    '& th:first-of-type, & td:first-of-type': {
-                      position: 'sticky', left: 0, zIndex: 1,
-                      bgcolor: 'inherit', boxShadow: '2px 0 0 #e2e8f0'
-                    },
-                    '& thead th:first-of-type': { zIndex: 3, bgcolor: '#f8fafc', whiteSpace: 'normal' }
-                  }}>
-                    <colgroup>
-                      <col style={{ width: 'var(--mat-label-width)' }} />
-                      {activePeriods.map((p) => <col key={p} style={{ width: 86 }} />)}
-                      <col style={{ width: 100 }} />
-                      <col style={{ width: 130 }} />
-                    </colgroup>
-                    <TableHead>
-                      <TableRow sx={{ bgcolor: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
-                        <TableCell sx={{ fontWeight: 800, color: '#475569', fontSize: 11, py: 0.9 }}>FACULTAD / PROGRAMA ACADÉMICO</TableCell>
-                        {activePeriods.map((p) => (
-                          <TableCell key={p} align="right" sx={{ fontWeight: 800, color: '#1d4ed8', fontSize: 11, py: 0.9 }}>
-                            {p.replace(/-1$/, '-I').replace(/-2$/, '-II')}
-                          </TableCell>
-                        ))}
-                        <TableCell align="right" sx={{ fontWeight: 800, color: '#0f172a', fontSize: 11, py: 0.9 }}>TOTAL</TableCell>
-                        <TableCell align="right" sx={{ fontWeight: 800, color: '#475569', fontSize: 11, py: 0.9 }}>% PARTICIPACIÓN</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {facList.map((fac) => {
-                        const facShare = ((fac.total / grandTotal) * 100).toFixed(1);
-                        const isExpanded = expandedCompactFacs.has(fac.name);
-                        return (
-                          <React.Fragment key={fac.name}>
-                            <TableRow
-                              onClick={() => toggleCompactFac(fac.name)}
-                              sx={{
-                                cursor: 'pointer',
-                                bgcolor: isExpanded ? '#f0f7ff' : '#ffffff',
-                                borderLeft: `4px solid ${fac.meta.color}`,
-                                borderBottom: '1.5px solid #e2e8f0',
-                                '&:hover': { bgcolor: '#f0f7ff' }
-                              }}
-                            >
-                              <TableCell sx={{ py: 0.9 }}>
-                                <Stack direction="row" spacing={0.75} alignItems="center">
-                                  <ExpandMoreIcon
-                                    sx={{
-                                      fontSize: 16,
-                                      flexShrink: 0,
-                                      color: '#64748b',
-                                      transition: 'transform 0.2s',
-                                      transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)'
-                                    }}
-                                  />
-                                  <Box
-                                    sx={{
-                                      width: 24,
-                                      height: 24,
-                                      borderRadius: 1.5,
-                                      bgcolor: `${fac.meta.color}14`,
-                                      display: 'grid',
-                                      placeItems: 'center',
-                                      flexShrink: 0
-                                    }}
-                                  >
-                                    {fac.meta.iconSvg}
-                                  </Box>
-                                  <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: 12, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3 }}>
-                                    {fac.name.toUpperCase()}
-                                  </Typography>
-                                  <Chip
-                                    label={`${fac.programas.length} prog.`}
-                                    size="small"
-                                    sx={{ height: 18, flexShrink: 0, fontSize: 10, fontWeight: 700, bgcolor: '#e2e8f0', color: '#475569' }}
-                                  />
-                                </Stack>
-                              </TableCell>
-                              {activePeriods.map((p) => (
-                                <TableCell key={p} align="right" sx={{ fontWeight: 800, color: '#1d4ed8', fontSize: 12, py: 0.9 }}>
-                                  {fac.periodTotals[p] ? formatNumber(fac.periodTotals[p]) : '—'}
-                                </TableCell>
-                              ))}
-                              <TableCell align="right" sx={{ fontWeight: 900, color: '#0f172a', fontSize: 12.5, py: 0.9 }}>
-                                {formatNumber(fac.total)}
-                              </TableCell>
-                              <TableCell align="right" sx={{ fontWeight: 800, color: fac.meta.color, fontSize: 11.5, py: 0.9 }}>
-                                {facShare}%
-                              </TableCell>
-                            </TableRow>
+              const allExpanded = facList.length > 0 && facList.every((f) => expandedCompactFacs.has(f.name));
+              const handleToggleExpandAll = () => {
+                setExpandedCompactFacs(allExpanded ? new Set() : new Set(facList.map((f) => f.name)));
+              };
 
-                            {isExpanded &&
-                              fac.programas.map((prog) => {
-                                const progShare = ((prog.total / fac.total) * 100).toFixed(1);
-                                return (
-                                  <TableRow
-                                    key={prog.name}
-                                    sx={{
-                                      bgcolor: '#fafbff',
-                                      borderBottom: '1px dotted #e2e8f0',
-                                      '&:hover': { bgcolor: '#eff6ff' }
-                                    }}
-                                  >
-                                    <TableCell sx={{ '&&': { pl: 4 }, py: 0.65 }}>
-                                      <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: 11.5, overflowWrap: 'anywhere', lineHeight: 1.35 }}>
-                                        {prog.name}
-                                      </Typography>
-                                    </TableCell>
-                                    {activePeriods.map((p) => (
-                                      <TableCell key={p} align="right" sx={{ fontWeight: 600, color: '#475569', fontSize: 11.5, py: 0.65 }}>
-                                        {prog.periodTotals[p] ? formatNumber(prog.periodTotals[p]) : '—'}
+              return (
+                <Box>
+                  <Box sx={{ px: 1.5, pt: 0.4, pb: 0.7, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+                    <Stack direction="row" spacing={0.7} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Chip
+                        size="small"
+                        label={`${facList.length} facultades`}
+                        sx={{ height: 22, fontSize: 11, fontWeight: 700, bgcolor: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
+                      />
+                      <Chip
+                        size="small"
+                        label={`${totalProgramsCount} programas`}
+                        sx={{ height: 22, fontSize: 11, fontWeight: 700, bgcolor: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1' }}
+                      />
+                      <Chip
+                        size="small"
+                        label={`${activePeriods.length} períodos`}
+                        sx={{ height: 22, fontSize: 11, fontWeight: 700, bgcolor: '#f8fafc', color: '#334155', border: '1px solid #cbd5e1' }}
+                      />
+                      <Chip
+                        size="small"
+                        label={`Total: ${formatNumber(rawGrandTotal)}`}
+                        sx={{ height: 22, fontSize: 11, fontWeight: 850, bgcolor: '#0f2f57', color: '#ffffff' }}
+                      />
+                    </Stack>
+                    <Button
+                      data-copy-exclude="true"
+                      size="small"
+                      variant="outlined"
+                      onClick={handleToggleExpandAll}
+                      endIcon={(
+                        <ExpandMoreIcon
+                          sx={{
+                            fontSize: 16,
+                            transition: 'transform 0.2s',
+                            transform: allExpanded ? 'rotate(180deg)' : 'rotate(0deg)'
+                          }}
+                        />
+                      )}
+                      sx={{
+                        height: 26,
+                        px: 1.2,
+                        borderRadius: 1.5,
+                        textTransform: 'none',
+                        fontSize: 11,
+                        fontWeight: 750,
+                        color: '#153e69',
+                        borderColor: '#cbd5e1',
+                        bgcolor: '#ffffff',
+                        '&:hover': { bgcolor: '#eff6ff', borderColor: '#93c5fd' }
+                      }}
+                    >
+                      {allExpanded ? 'Contraer todo' : 'Expandir todo'}
+                    </Button>
+                  </Box>
+                  <Box
+                    sx={{
+                      mx: 1,
+                      my: 0.5,
+                      maxHeight: 450,
+                      overflow: 'auto',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: 2,
+                      boxShadow: '0 2px 10px rgba(15, 47, 87, 0.07)',
+                      '--mat-label-width': { xs: '240px', md: '360px' }
+                    }}
+                  >
+                    <Table size="small" stickyHeader sx={{
+                      tableLayout: 'fixed',
+                      borderCollapse: 'separate',
+                      borderSpacing: 0,
+                      width: `calc(var(--mat-label-width) + ${activePeriods.length * 86 + 230}px)`,
+                      minWidth: '100%',
+                      '& th, & td': { px: 1, fontVariantNumeric: 'tabular-nums' },
+                      '& thead th': {
+                        whiteSpace: 'nowrap',
+                        bgcolor: '#153e69',
+                        color: '#ffffff',
+                        fontWeight: 850,
+                        fontSize: 11.5,
+                        letterSpacing: '0.03em',
+                        py: 1.15,
+                        borderBottom: '2px solid #2563eb',
+                        borderRight: '1px solid rgba(255,255,255,0.12)'
+                      },
+                      '& thead th:first-of-type': {
+                        position: 'sticky',
+                        left: 0,
+                        zIndex: 4,
+                        bgcolor: '#0f2f57',
+                        color: '#ffffff',
+                        whiteSpace: 'normal',
+                        borderRight: '1px solid rgba(255,255,255,0.22)',
+                        boxShadow: '3px 0 6px rgba(15, 47, 87, 0.25)'
+                      },
+                      '& tbody td:first-of-type': {
+                        position: 'sticky',
+                        left: 0,
+                        zIndex: 1,
+                        bgcolor: 'inherit',
+                        boxShadow: '2px 0 4px rgba(15, 23, 42, 0.06)'
+                      }
+                    }}>
+                      <colgroup>
+                        <col style={{ width: 'var(--mat-label-width)' }} />
+                        {activePeriods.map((p) => <col key={p} style={{ width: 86 }} />)}
+                        <col style={{ width: 100 }} />
+                        <col style={{ width: 130 }} />
+                      </colgroup>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>FACULTAD / PROGRAMA ACADÉMICO</TableCell>
+                          {activePeriods.map((p) => (
+                            <TableCell key={p} align="right">
+                              {p.replace(/-1$/, '-I').replace(/-2$/, '-II')}
+                            </TableCell>
+                          ))}
+                          <TableCell
+                            align="right"
+                            sx={{
+                              '&&': {
+                                bgcolor: '#0f2f57',
+                                color: '#ffffff',
+                                borderLeft: '1px solid rgba(255,255,255,0.22)',
+                                borderBottom: '2px solid #38bdf8'
+                              }
+                            }}
+                          >
+                            TOTAL
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{
+                              '&&': {
+                                bgcolor: '#0f2f57',
+                                color: '#bae6fd',
+                                borderBottom: '2px solid #38bdf8',
+                                borderRight: 'none'
+                              }
+                            }}
+                          >
+                            % PARTICIPACIÓN
+                          </TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {facList.map((fac) => {
+                          const facShare = ((fac.total / grandTotal) * 100).toFixed(1);
+                          const isExpanded = expandedCompactFacs.has(fac.name);
+                          return (
+                            <React.Fragment key={fac.name}>
+                              <TableRow
+                                onClick={() => toggleCompactFac(fac.name)}
+                                sx={{
+                                  cursor: 'pointer',
+                                  bgcolor: isExpanded ? '#f0f7ff' : '#ffffff',
+                                  '& td': { borderBottom: '1px solid #e2e8f0' },
+                                  '&:hover': { bgcolor: '#eff6ff' }
+                                }}
+                              >
+                                <TableCell
+                                  sx={{
+                                    '&&': {
+                                      py: 0.9,
+                                      borderLeft: `4px solid ${fac.meta.color}`
+                                    }
+                                  }}
+                                >
+                                  <Stack direction="row" spacing={0.75} alignItems="center">
+                                    <ExpandMoreIcon
+                                      sx={{
+                                        fontSize: 16,
+                                        flexShrink: 0,
+                                        color: '#64748b',
+                                        transition: 'transform 0.2s',
+                                        transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)'
+                                      }}
+                                    />
+                                    <Box
+                                      sx={{
+                                        width: 24,
+                                        height: 24,
+                                        borderRadius: 1.5,
+                                        bgcolor: `${fac.meta.color}14`,
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        flexShrink: 0
+                                      }}
+                                    >
+                                      {fac.meta.iconSvg}
+                                    </Box>
+                                    <Typography sx={{ fontWeight: 800, color: '#0f172a', fontSize: 12, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3 }}>
+                                      {fac.name.toUpperCase()}
+                                    </Typography>
+                                    <Chip
+                                      label={`${fac.programas.length} prog.`}
+                                      size="small"
+                                      sx={{ height: 18, flexShrink: 0, fontSize: 10, fontWeight: 700, bgcolor: '#e2e8f0', color: '#475569' }}
+                                    />
+                                  </Stack>
+                                </TableCell>
+                                {activePeriods.map((p) => (
+                                  <TableCell key={p} align="right" sx={{ fontWeight: 800, color: fac.periodTotals[p] ? '#1d4ed8' : '#94a3b8', fontSize: 12, py: 0.9 }}>
+                                    {fac.periodTotals[p] ? formatNumber(fac.periodTotals[p]) : '—'}
+                                  </TableCell>
+                                ))}
+                                <TableCell align="right" sx={{ fontWeight: 900, color: '#0f172a', fontSize: 12.5, py: 0.9, bgcolor: isExpanded ? '#e0efff' : '#f8fafc' }}>
+                                  {formatNumber(fac.total)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontWeight: 800, color: fac.meta.color, fontSize: 11.5, py: 0.9 }}>
+                                  {facShare}%
+                                </TableCell>
+                              </TableRow>
+
+                              {isExpanded &&
+                                fac.programas.map((prog) => {
+                                  const progShare = ((prog.total / fac.total) * 100).toFixed(1);
+                                  return (
+                                    <TableRow
+                                      key={prog.name}
+                                      sx={{
+                                        bgcolor: '#fafbff',
+                                        '& td': { borderBottom: '1px dashed #e2e8f0' },
+                                        '&:hover': { bgcolor: '#eff6ff' }
+                                      }}
+                                    >
+                                      <TableCell sx={{ '&&': { pl: 4, py: 0.65, borderLeft: `4px solid ${fac.meta.color}45` } }}>
+                                        <Typography sx={{ fontWeight: 600, color: '#334155', fontSize: 11.5, overflowWrap: 'anywhere', lineHeight: 1.35 }}>
+                                          {prog.name}
+                                        </Typography>
                                       </TableCell>
-                                    ))}
-                                    <TableCell align="right" sx={{ fontWeight: 800, color: '#0f172a', fontSize: 12, py: 0.65 }}>
-                                      {formatNumber(prog.total)}
-                                    </TableCell>
-                                    <TableCell align="right" sx={{ fontWeight: 700, color: '#64748b', fontSize: 11, py: 0.65 }}>
-                                      {progShare}%
-                                    </TableCell>
-                                  </TableRow>
-                                );
-                              })}
-                          </React.Fragment>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
+                                      {activePeriods.map((p) => (
+                                        <TableCell key={p} align="right" sx={{ fontWeight: 600, color: prog.periodTotals[p] ? '#475569' : '#94a3b8', fontSize: 11.5, py: 0.65 }}>
+                                          {prog.periodTotals[p] ? formatNumber(prog.periodTotals[p]) : '—'}
+                                        </TableCell>
+                                      ))}
+                                      <TableCell align="right" sx={{ fontWeight: 800, color: '#0f172a', fontSize: 12, py: 0.65, bgcolor: '#f1f5f9' }}>
+                                        {formatNumber(prog.total)}
+                                      </TableCell>
+                                      <TableCell align="right" sx={{ fontWeight: 700, color: '#64748b', fontSize: 11, py: 0.65 }}>
+                                        {progShare}%
+                                      </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                            </React.Fragment>
+                          );
+                        })}
+                        <TableRow
+                          sx={{
+                            bgcolor: '#e0f2fe',
+                            '& td': {
+                              position: 'sticky',
+                              bottom: 0,
+                              zIndex: 2,
+                              bgcolor: '#e0f2fe',
+                              borderTop: '2px solid #153e69',
+                              borderBottom: 'none',
+                              py: 1.05
+                            }
+                          }}
+                        >
+                          <TableCell
+                            sx={{
+                              '&&': {
+                                position: 'sticky',
+                                left: 0,
+                                bottom: 0,
+                                zIndex: 3,
+                                bgcolor: '#dbeafe',
+                                borderLeft: '4px solid #0f2f57',
+                                borderTop: '2px solid #153e69',
+                                borderBottom: 'none',
+                                py: 1.05,
+                                fontWeight: 900,
+                                fontSize: 12,
+                                color: '#0f2f57',
+                                boxShadow: '2px 0 4px rgba(15, 23, 42, 0.08)'
+                              }
+                            }}
+                          >
+                            TOTAL GENERAL
+                          </TableCell>
+                          {activePeriods.map((p) => (
+                            <TableCell key={p} align="right" sx={{ fontWeight: 900, fontSize: 12, color: '#153e69' }}>
+                              {periodGrandTotals[p] ? formatNumber(periodGrandTotals[p]) : '—'}
+                            </TableCell>
+                          ))}
+                          <TableCell
+                            align="right"
+                            sx={{
+                              '&&': {
+                                bgcolor: '#dbeafe',
+                                fontWeight: 950,
+                                fontSize: 12.5,
+                                color: '#0f2f57'
+                              }
+                            }}
+                          >
+                            {formatNumber(rawGrandTotal)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 900, fontSize: 12, color: '#0f2f57' }}>
+                            100.0%
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </Box>
                 </Box>
               );
             })()}
@@ -17056,6 +17289,104 @@ const renderCategoryBars = (items = [], options = {}) => {
       );
     };
 
+    const flujoCatalog = sectionCatalogs.flujo || { rows: [], programas: [], facultades: [], anios: [], periodos: [] };
+    const flujoActiveFilters = statsFiltersBySection.flujo || initialStatsFilters;
+    const flujoSelectedPrograms = (flujoActiveFilters.programas || []).filter((p) => p && p !== '__NONE__');
+    const flujoIsInstitutional = flujoSelectedPrograms.length === 0
+      || (flujoCatalog.programas.length > 0 && flujoSelectedPrograms.length >= flujoCatalog.programas.length);
+    const flujoScopeBadgeLabel = flujoIsInstitutional
+      ? 'Institucional'
+      : (flujoSelectedPrograms.length === 1 ? flujoSelectedPrograms[0] : `${flujoSelectedPrograms.length} programas`);
+
+    const handleExportFlujoExcel = () => {
+      try {
+        if (!flujoDashboardChartData.length) {
+          enqueueSnackbar('No hay datos disponibles para exportar a Excel', { variant: 'warning' });
+          return;
+        }
+        const programMap = new Map();
+        const detailMap = new Map();
+
+        (flujoDashboardRows || [])
+          .filter((row) => ['Inscritos', 'Admitidos', 'Primer Curso'].includes(row.subcategoria))
+          .forEach((row) => {
+            const rawProgram = String(row.programa || '').replace(/\s+/g, ' ').trim();
+            const progKey = normalizeProgramKey(rawProgram) || 'SIN_PROGRAMA';
+            const rawFaculty = String(getRowFacultyValue(row) || '').replace(/\s+/g, ' ').trim();
+            const resolvedFaculty = getProgramFacultyOverride(rawProgram)
+              || (rawFaculty && normalizeRawProgramKey(rawFaculty) !== 'OTRAS' ? rawFaculty : classifyProgramFaculty(rawProgram));
+            const nivel = isPostgradoProgram(rawProgram) ? 'Posgrado' : 'Pregrado';
+            const value = normalizeNumber(row.valor);
+            const { anio, periodOrder, periodLabel } = getRowPeriodMeta(row);
+
+            const currentProg = programMap.get(progKey) || {
+              programa: rawProgram || 'Sin programa',
+              facultad: resolvedFaculty || 'Otras',
+              nivel,
+              inscritos: 0,
+              admitidos: 0,
+              primerCurso: 0
+            };
+            currentProg.programa = selectPreferredProgramLabel(currentProg.programa, rawProgram || 'Sin programa');
+            if (!currentProg.facultad || normalizeRawProgramKey(currentProg.facultad) === 'OTRAS') {
+              currentProg.facultad = resolvedFaculty || 'Otras';
+            }
+            if (row.subcategoria === 'Inscritos') currentProg.inscritos += value;
+            if (row.subcategoria === 'Admitidos') currentProg.admitidos += value;
+            if (row.subcategoria === 'Primer Curso') currentProg.primerCurso += value;
+            programMap.set(progKey, currentProg);
+
+            const detailKey = `${progKey}::${periodLabel}`;
+            const currentDetail = detailMap.get(detailKey) || {
+              programa: currentProg.programa,
+              facultad: currentProg.facultad,
+              nivel,
+              anio,
+              periodo: periodLabel,
+              periodOrder,
+              inscritos: 0,
+              admitidos: 0,
+              primerCurso: 0
+            };
+            currentDetail.programa = currentProg.programa;
+            if (row.subcategoria === 'Inscritos') currentDetail.inscritos += value;
+            if (row.subcategoria === 'Admitidos') currentDetail.admitidos += value;
+            if (row.subcategoria === 'Primer Curso') currentDetail.primerCurso += value;
+            detailMap.set(detailKey, currentDetail);
+          });
+
+        const programSummaries = Array.from(programMap.values());
+        const detailRows = Array.from(detailMap.values());
+
+        const exported = exportFlujoIngresoExcel({
+          periodRows: flujoDashboardChartData,
+          programSummaries,
+          detailRows,
+          filters: flujoActiveFilters,
+          catalogCounts: {
+            anios: flujoCatalog.anios.length,
+            periodos: flujoCatalog.periodos.length,
+            programas: flujoCatalog.programas.length
+          }
+        });
+
+        if (!exported) {
+          enqueueSnackbar('No hay datos disponibles para exportar a Excel', { variant: 'warning' });
+          return;
+        }
+
+        const successMessage = exported.scope === 'programa'
+          ? `¡Reporte en Excel del programa ${flujoSelectedPrograms[0]} descargado!`
+          : exported.scope === 'programas'
+            ? `¡Reporte en Excel de ${flujoSelectedPrograms.length} programas descargado!`
+            : '¡Reporte institucional en Excel descargado!';
+        enqueueSnackbar(successMessage, { variant: 'success', autoHideDuration: 3500 });
+      } catch (err) {
+        console.error('Error al exportar ingreso académico a Excel:', err);
+        enqueueSnackbar('Error al generar el archivo Excel.', { variant: 'error' });
+      }
+    };
+
     return (
       <Box sx={{ width: '100%' }}>
         <Stack spacing={1.25}>
@@ -17195,6 +17526,40 @@ const renderCategoryBars = (items = [], options = {}) => {
 
               <Box>
                 <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="flex-end" spacing={0.8} sx={{ mb: 1 }} data-copy-exclude="true">
+                  <Tooltip
+                    title={
+                      flujoIsInstitutional
+                        ? 'Exportar reporte institucional consolidado a Excel (.xlsx)'
+                        : flujoSelectedPrograms.length === 1
+                          ? `Exportar reporte en Excel (.xlsx) de ${flujoSelectedPrograms[0]}`
+                          : `Exportar reporte en Excel (.xlsx) de ${flujoSelectedPrograms.length} programas`
+                    }
+                  >
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<TableChartRoundedIcon />}
+                      onClick={handleExportFlujoExcel}
+                      sx={{
+                        height: 46,
+                        borderRadius: 1.6,
+                        fontWeight: 800,
+                        textTransform: 'none',
+                        letterSpacing: 0,
+                        px: 1.6,
+                        bgcolor: '#ecfdf5',
+                        color: '#166534',
+                        borderColor: '#86efac',
+                        '&:hover': {
+                          bgcolor: '#dcfce7',
+                          borderColor: '#4ade80',
+                          color: '#14532d'
+                        }
+                      }}
+                    >
+                      Exportar Excel
+                    </Button>
+                  </Tooltip>
                   <Button size="small" variant="outlined" startIcon={<DownloadIconSmall />} onClick={handleDownloadPoblacionalChart} sx={GI_OUTLINE_ACTION_BTN_SX}>Descargar</Button>
                   <Button size="small" variant="outlined" startIcon={<ContentCopyIcon />} onClick={handleCopyPoblacionalChart} sx={GI_OUTLINE_ACTION_BTN_SX}>Copiar gráfico</Button>
                 </Stack>
@@ -17210,7 +17575,7 @@ const renderCategoryBars = (items = [], options = {}) => {
                     selection={flujoChartSelection}
                     onSelectionChange={setFlujoChartSelection}
                     showScopeSelector={false}
-                    scopeBadgeLabel="Institucional"
+                    scopeBadgeLabel={flujoScopeBadgeLabel}
                   />
                 </Box>
               </Box>
