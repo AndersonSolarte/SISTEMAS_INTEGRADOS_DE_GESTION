@@ -406,6 +406,13 @@ const getDocumentoYDuracionInfo = (row = {}) => {
 
 const getCreatedAtValue = (row) => row?.created_at || row?.createdAt || row?.fecha_radicacion || null;
 
+const getReportYear = (row) => {
+  const value = getCreatedAtValue(row);
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : String(date.getFullYear());
+};
+
 const getUltimaGestionDate = (row) => {
   if (!row) return null;
   const candidates = [];
@@ -784,6 +791,7 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [timeRange, setTimeRange] = useState('todos');
+  const [yearFilter, setYearFilter] = useState('todos');
   const [estadisticasVisibleRows, setEstadisticasVisibleRows] = useState(null);
 
   const accessMode = access?.mode || 'sin_pendientes';
@@ -987,6 +995,10 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
     if (activeModule !== 'estadisticas') setEstadisticasVisibleRows(null);
   }, [activeModule]);
 
+  const availableYears = useMemo(() => (
+    [...new Set(rows.map(getReportYear).filter(Boolean))].sort((a, b) => Number(b) - Number(a))
+  ), [rows]);
+
   const filteredRowsBase = useMemo(() => {
     let result = rows;
     const currentUserId = String(user?.id || '');
@@ -1003,6 +1015,9 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
       });
     }
 
+    if (yearFilter !== 'todos') {
+      result = result.filter((row) => getReportYear(row) === yearFilter);
+    }
     if (tipoFiltro) {
       result = result.filter(r => {
         const rowCat = r.datos_formulario?.salida?.categoria;
@@ -1062,7 +1077,7 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
       });
     }
     return result;
-  }, [rows, viewTab, user?.id, user?.email, tipoFiltro, searchTerm, estado, timeRange]);
+  }, [rows, viewTab, user?.id, user?.email, tipoFiltro, searchTerm, estado, timeRange, yearFilter]);
 
   const summaryRows = activeModule === 'estadisticas' && Array.isArray(estadisticasVisibleRows)
     ? estadisticasVisibleRows
@@ -1093,7 +1108,7 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
 
   useEffect(() => {
     setPage(0);
-  }, [cardFilter, tipoFiltro, estado, searchTerm, timeRange, viewTab]);
+  }, [cardFilter, tipoFiltro, estado, searchTerm, timeRange, viewTab, yearFilter]);
 
   const groupedRows = useMemo(() => {
     const groups = {};
@@ -1728,10 +1743,9 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
               background: 'linear-gradient(135deg, #f0f7ff 0%, #e0f0fe 100%)',
               borderBottom: '1px solid #bae6fd',
               display: 'flex',
-              flexDirection: { xs: 'column', md: 'row' },
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 2
+              flexDirection: 'column',
+              alignItems: 'stretch',
+              gap: 2.5
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -1742,6 +1756,7 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
                   justifyContent: 'center',
                   width: 40,
                   height: 40,
+                  flexShrink: 0,
                   borderRadius: '10px',
                   bgcolor: '#2563eb',
                   color: '#fff',
@@ -1754,14 +1769,21 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
                 <Typography sx={{ fontWeight: 850, fontSize: 18, color: '#1e3a8a', lineHeight: 1.2 }}>
                   {activeModule === 'reporte_salida' ? 'Seguimiento a Reportes de Salida' : 'Indicadores de Ausentismo'}
                 </Typography>
-                <Typography sx={{ color: '#1d4ed8', fontSize: 12, fontWeight: 600, mt: 0.2 }}>
-                  {activeModule === 'reporte_salida' ? 'Control de solicitudes, aprobaciones y reposiciones' : 'Estadísticas e historial analítico'}
-                </Typography>
               </Box>
             </Box>
 
             {showInstitutionalTools && (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.2} alignItems="center" sx={{ width: { xs: '100%', sm: 'auto' } }}>
+              <Box sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'minmax(0, 0.8fr) minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1.1fr) auto' },
+                gap: 1.5,
+                alignItems: 'center',
+                '& .MuiTextField-root': { minWidth: 0, width: '100%' }
+              }}>
+                <TextField select size="small" label="Año" value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} sx={{ minWidth: 115, bgcolor: '#fff', borderRadius: 1.5 }}>
+                  <MenuItem value="todos">Todos</MenuItem>
+                  {availableYears.map((year) => <MenuItem key={year} value={year}>{year}</MenuItem>)}
+                </TextField>
                 <TextField select size="small" label="Filtrar por Segmento" value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value)} sx={{ minWidth: 220, bgcolor: '#fff', borderRadius: 1.5 }}>
                   <MenuItem value="">Todos los Segmentos</MenuItem>
                   <MenuItem value="propias_cargo">Actividades propias del cargo (Misionales)</MenuItem>
@@ -1778,10 +1800,10 @@ function ReporteSalidaSeguimiento({ initialAccess = null, onBack }) {
                   <MenuItem value="semanal">Esta Semana</MenuItem>
                   <MenuItem value="mensual">Este Mes</MenuItem>
                 </TextField>
-                <Button variant="contained" color="success" startIcon={<DownloadIcon />} onClick={exportToExcel} sx={{ fontWeight: 800, textTransform: 'none', height: 40, px: 2, borderRadius: 1.5 }}>
+                <Button variant="contained" color="success" startIcon={<DownloadIcon />} onClick={exportToExcel} sx={{ fontWeight: 800, textTransform: 'none', whiteSpace: 'nowrap', height: 40, px: 2, borderRadius: 1.5, gridColumn: { sm: '1 / -1', lg: 'auto' }, justifySelf: { xs: 'stretch', sm: 'end', lg: 'stretch' } }}>
                   Exportar Excel
                 </Button>
-              </Stack>
+              </Box>
             )}
           </Box>
           <Box sx={{ p: { xs: 2, md: 2.2 } }}>
