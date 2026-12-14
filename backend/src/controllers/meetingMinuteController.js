@@ -58,6 +58,7 @@ const resolveStatisticsActionPermissions = (user) => {
     can_view_pdf: generalAdmin,
     can_download_pdf: generalAdmin,
     can_resend_pending: generalAdmin || gestionProcesos,
+    can_reactivate: generalAdmin || isAdmin(user),
     can_delete_permanently: generalAdmin
   };
 };
@@ -940,14 +941,16 @@ const listMeetingLocations = wrap(async (_req, res) => {
   res.json({ success: true, data: locations });
 });
 
-const minuteExpirationDate = (createdAt) => new Date(new Date(createdAt).getTime() + MINUTE_RETENTION_MS);
-const minuteDaysRemaining = (createdAt, now = Date.now()) => Math.max(0, Math.ceil((minuteExpirationDate(createdAt).getTime() - now) / 86400000));
-const activeRetentionWhere = () => ({ [Op.gt]: new Date(Date.now() - MINUTE_RETENTION_MS) });
+const { expirationDate, retentionCondition } = require('../services/meetingMinuteRetention');
+const minuteExpirationDate = (minute) => expirationDate(minute, MINUTE_RETENTION_MS);
+const minuteDaysRemaining = (minute, now = Date.now()) => Math.max(0, Math.ceil((minuteExpirationDate(minute).getTime() - now) / 86400000));
+const activeRetentionWhere = (alias) => retentionCondition(sequelize, MINUTE_RETENTION_MS, true, alias);
 
 const startArchiveNotifications = () => {
   const { createArchiveNotifier } = require('../services/meetingMinuteArchiveService');
   const run = createArchiveNotifier({
     sequelize, Minute: DigitalMeetingMinute, Op, retentionMs: MINUTE_RETENTION_MS,
+    expiredWhere: () => retentionCondition(sequelize, MINUTE_RETENTION_MS, false),
     includes: [
       { model: DigitalMeetingParticipant, as: 'participants' },
       { model: DigitalMeetingSignature, as: 'signatures' },
@@ -957,7 +960,7 @@ const startArchiveNotifications = () => {
       const responsible = await resolveMinutePrimaryResponsible(minute, { allowCreatorFallback: false });
       if (!responsible?.email) throw new Error('El responsable principal no tiene correo registrado.');
       const buffer = await buildSignedMinutePdfBuffer(minute, { hideSignatures: false });
-      const text = `Cordial saludo, ${responsible.name}.\n\nEl acta ${minute.code} cumplió ${MINUTE_RETENTION_DAYS} días desde su creación y pasó al archivo histórico. Se adjunta el PDF con el contenido y las firmas disponibles al momento del envío, aunque existan firmas pendientes. Este envío no certifica que todas las personas hayan firmado.\n\nEl documento se remite únicamente al responsable principal para su custodia.`;
+      const text = `Cordial saludo, ${responsible.name}.\n\nEl acta ${minute.code} completó su plazo de vigencia y pasó al archivo histórico. Se adjunta el PDF con el contenido y las firmas disponibles al momento del envío, aunque existan firmas pendientes. Este envío no certifica que todas las personas hayan firmado.\n\nEl documento se remite únicamente al responsable principal para su custodia.`;
       const result = await sendInstitutionalEmail({
         to: responsible.email,
         subject: `${minute.code} · Acta archivada al cumplir ${MINUTE_RETENTION_DAYS} días`,
@@ -982,8 +985,8 @@ const startArchiveNotifications = () => {
 const addRetentionMetadata = (minute) => {
   minute.setDataValue('retention', {
     retention_days: MINUTE_RETENTION_DAYS,
-    expires_at: minuteExpirationDate(minute.created_at),
-    days_remaining: minuteDaysRemaining(minute.created_at)
+    expires_at: minuteExpirationDate(minute),
+    days_remaining: minuteDaysRemaining(minute)
   });
   return minute;
 };
@@ -1037,7 +1040,7 @@ const listMinutes = wrap(async (req, res) => {
   if (userEmail) orConditions.push(sequelize.literal(`content::text ILIKE '%${userEmail.replace(/'/g, "''")}%'`));
   const where = {
     deleted_at: null,
-    created_at: activeRetentionWhere(),
+    [Op.and]: activeRetentionWhere(),
     [Op.or]: orConditions
   };
 
@@ -1073,7 +1076,7 @@ const listMyMinutes = wrap(async (req, res) => {
     where: {
       [Op.and]: [
         { [Op.or]: orConditions },
-        { created_at: activeRetentionWhere() },
+        { [Op.and]: activeRetentionWhere() },
         { deleted_at: null }
       ]
     },
@@ -1102,7 +1105,7 @@ const listMyMinutes = wrap(async (req, res) => {
 /* Implementación anterior limitada a los 30 días operativos.
 const getStatisticsLegacy = wrap(async (_req, res) => {
   const rows = await DigitalMeetingMinute.findAll({
-    where: { created_at: activeRetentionWhere() },
+    where: { [Op.and]: activeRetentionWhere() },
     include: [
       participantInclude,
       { model: User, as: 'creator', attributes: ['id', 'nombre'] }
@@ -1290,10 +1293,9 @@ const getStatistics = wrap(async (req, res) => {
   const filteredRows = selectedYear
     ? rows.filter((row) => Number(localDateKey(row.created_at).slice(0, 4)) === selectedYear)
     : rows;
-  const operationalLimit = Date.now() - MINUTE_RETENTION_MS;
   const retainedRows = filteredRows.filter((row) => !row.deleted_at);
-  const operationalRows = retainedRows.filter((row) => new Date(row.created_at).getTime() > operationalLimit);
-  const archivedRows = filteredRows.filter((row) => row.deleted_at || new Date(row.created_at).getTime() <= operationalLimit);
+  const operationalRows = retainedRows.filter((row) => minuteExpirationDate(row).getTime() > Date.now());
+  const archivedRows = filteredRows.filter((row) => row.deleted_at || minuteExpirationDate(row).getTime() <= Date.now());
   const byStatus = { draft: 0, signing: 0, signed: 0, distributed: 0 };
   retainedRows.forEach((row) => {
     if (Object.prototype.hasOwnProperty.call(byStatus, row.status)) byStatus[row.status] += 1;
@@ -1330,7 +1332,7 @@ const getStatistics = wrap(async (req, res) => {
     .slice(0, 8);
 
   const toArchiveRow = (row) => {
-    const isExpired = new Date(row.created_at).getTime() <= operationalLimit;
+    const isExpired = minuteExpirationDate(row).getTime() <= Date.now();
     const responsibleInfo = resolveArchiveResponsibleInfo(row);
     const signingParticipants = (row.participants || []).filter((participant) => participantRequiresSignature(participant, row));
     const signedCount = signingParticipants.filter((participant) => participant.status === 'signed').length;
@@ -1469,11 +1471,11 @@ const resendArchivedPendingInvitations = wrap(async (req, res) => {
     updated_by: req.user.id
   });
 
-  if (new Date(minute.created_at).getTime() <= Date.now() - MINUTE_RETENTION_MS) {
-    await sequelize.query('UPDATE digital_meeting_minutes SET created_at = NOW() WHERE id = :id', {
-      replacements: { id: minute.id }
-    });
-    minute.setDataValue('created_at', new Date());
+  if (minuteExpirationDate(minute).getTime() <= Date.now()) {
+    await minute.update({ content: { ...minute.content, _reactivation: {
+      activated_at: new Date().toISOString(), activated_by: req.user.id,
+      expires_at: new Date(Date.now() + 30 * 86400000).toISOString()
+    } }, archive_notified_at: null });
   }
 
   const invitations = await sendParticipantInvitations({ minute, baseUrl: publicFrontend(req) });
@@ -1489,6 +1491,57 @@ const resendArchivedPendingInvitations = wrap(async (req, res) => {
     : `Se enviaron ${invitations.sent} invitación(es) únicamente a los participantes pendientes de firma.${signedNotice}`;
 
   res.json({ success: true, message, data: invitations });
+});
+
+const reactivateArchivedMinute = wrap(async (req, res) => {
+  if (!isAdmin(req.user) && !isGeneralAdmin(req.user)) {
+    throw Object.assign(new Error('Solo el administrador puede reactivar actas.'), { statusCode: 403 });
+  }
+  const { minute, responsible } = await sequelize.transaction(async (transaction) => {
+    const row = await DigitalMeetingMinute.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!row) throw Object.assign(new Error('Acta no encontrada.'), { statusCode: 404 });
+    if (!row.deleted_at && minuteExpirationDate(row).getTime() > Date.now()) {
+      throw Object.assign(new Error('El acta ya se encuentra activa.'), { statusCode: 409 });
+    }
+    const responsible = await resolveMinutePrimaryResponsible(row, { allowCreatorFallback: false });
+    if (!responsible) throw Object.assign(new Error('El acta no tiene responsable principal asignado.'), { statusCode: 409 });
+    const now = new Date();
+    await row.update({ deleted_at: null, updated_by: req.user.id, archive_notified_at: null,
+      content: { ...row.content, _reactivation: {
+        activated_at: now.toISOString(), activated_by: req.user.id,
+        expires_at: new Date(now.getTime() + 30 * 86400000).toISOString(),
+        history: [...(row.content?._reactivation?.history || []), ...(row.content?._reactivation ? [{
+          activated_at: row.content._reactivation.activated_at, activated_by: row.content._reactivation.activated_by,
+          expires_at: row.content._reactivation.expires_at
+        }] : [])]
+      } }
+    }, { transaction });
+    return { minute: row, responsible };
+  });
+  let notificationSent = false;
+  try {
+    const title = clean(minute.content?.titulo, 160);
+    const reference = `${minute.code}${title ? ` · ${title}` : ''}`;
+    const expiresAt = minuteExpirationDate(minute).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' });
+    const text = `Cordial saludo, ${responsible.name}.\n\nEn atención a su solicitud, el acta ${reference} se encuentra disponible nuevamente en SIAC por 30 días, hasta el ${expiresAt}.\n\nPara gestionarla, ingrese al formato de actas y seleccione «Mis actas». Allí podrá abrirla, editarla y enviarla nuevamente a firmas mediante las opciones habituales. Si edita un acta que ya fue enviada a firmas, las firmas anteriores se invalidarán y deberá solicitarse una nueva firma.\n\nCordialmente,\nAdministración SIAC`;
+    const result = await sendInstitutionalEmail({
+      to: responsible.email,
+      subject: `${minute.code} · Acta disponible nuevamente en atención a su solicitud`,
+      text,
+      html: renderInstitutionalTemplate({
+        title: 'Acta reactivada · Disponible por 30 días',
+        introHtml: `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, bodyHtml: ''
+      }),
+      allowExternalRecipients: true
+    });
+    notificationSent = Boolean(result?.success && !result.suppressed);
+  } catch (error) {
+    console.warn('[meeting-minute] Correo de reactivación:', minute.id, error.message);
+  }
+  const message = notificationSent
+    ? 'Acta reactivada por 30 días. Se envió el correo de disponibilidad al responsable.'
+    : 'Acta reactivada por 30 días y disponible en Mis actas. No fue posible enviar el correo al responsable; verifique el servicio de correo.';
+  res.json({ success: true, message, notification_sent: notificationSent, data: addRetentionMetadata(minute) });
 });
 
 const permanentlyDeleteArchivedMinute = wrap(async (req, res) => {
@@ -1576,7 +1629,7 @@ const restoreMinute = wrap(async (req, res) => {
   const minute = await DigitalMeetingMinute.findByPk(req.params.id);
   if (!minute) throw Object.assign(new Error('Acta no encontrada.'), { statusCode: 404 });
   if (!minute.deleted_at) throw Object.assign(new Error('El acta no se encuentra eliminada.'), { statusCode: 409 });
-  if (new Date(minute.created_at) <= new Date(Date.now() - MINUTE_RETENTION_MS)) {
+  if (minuteExpirationDate(minute).getTime() <= Date.now()) {
     throw Object.assign(new Error(`El plazo de conservación de ${MINUTE_RETENTION_DAYS} días ya finalizó.`), { statusCode: 410 });
   }
   if (!canManageMinuteCalendar(req.user, minute)) {
@@ -1594,7 +1647,7 @@ const restoreAllMinutes = wrap(async (req, res) => {
   if (!isAdmin(req.user)) throw Object.assign(new Error('Solo el administrador puede restaurar todas las actas.'), { statusCode: 403 });
   const [restored] = await DigitalMeetingMinute.update(
     { deleted_at: null },
-    { where: { deleted_at: { [Op.ne]: null }, created_at: activeRetentionWhere() } }
+    { where: { deleted_at: { [Op.ne]: null }, [Op.and]: activeRetentionWhere('digital_meeting_minutes') } }
   );
   res.json({
     success: true,
@@ -2070,6 +2123,7 @@ const saveDraft = wrap(async (req, res) => {
         ? (clean(req.body.nombre_consejo || req.body.dependencia, 500) || responsibleUser?.dependencia || '')
         : (clean(req.body.dependencia, 500) || responsibleUser?.dependencia || '')
     }, document, row?.content || {});
+    content._reactivation = row?.content?._reactivation || null;
     if (!row) {
       const formatMeta = getMeetingMinuteFormatMeta(document);
       const prefix = formatMeta.consecutivePrefix || 'ACTA';
@@ -3361,6 +3415,7 @@ module.exports = {
   lookupEnrolledStudent,
   lookupParticipant,
   searchParticipants,
+  reactivateArchivedMinute,
   permanentlyDeleteArchivedMinute,
   publicMinute,
   publish,

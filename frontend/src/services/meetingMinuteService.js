@@ -16,6 +16,7 @@ const meetingMinuteService = {
   list: () => api.get(root).then(unwrap),
   listMine: () => api.get(`${root}/mine`).then(unwrap),
   getNextCouncilNumber: (year) => api.get(`${root}/next-number`, { params: { year } }).then(unwrap),
+  reactivateArchivedMinute: (id) => api.post(`${root}/statistics/${id}/reactivate`).then(unwrap),
   getStatistics: (year = '') => api.get(`${root}/statistics`, { params: year ? { year } : {} }).then(unwrap),
   downloadArchivedPdf: (id) => api.get(`${root}/statistics/${id}/pdf`, { responseType: 'blob' }).then((response) => response.data),
   resendArchivedPendingInvitations: (id, payload = {}) => api.post(`${root}/statistics/${id}/resend-pending`, payload).then(unwrap),

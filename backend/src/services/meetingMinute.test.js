@@ -211,24 +211,28 @@ test('restringe acciones de estadísticas según rol y correo y bloquea borrador
     can_view_pdf: true,
     can_download_pdf: true,
     can_resend_pending: true,
+    can_reactivate: true,
     can_delete_permanently: true
   });
   assert.deepEqual(resolveStatisticsActionPermissions(gestionProcesos), {
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: true,
+    can_reactivate: false,
     can_delete_permanently: false
   });
   assert.deepEqual(resolveStatisticsActionPermissions(otherAdmin), {
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: false,
+    can_reactivate: true,
     can_delete_permanently: false
   });
   assert.deepEqual(resolveStatisticsActionPermissions(planeacion), {
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: false,
+    can_reactivate: false,
     can_delete_permanently: false
   });
 
@@ -247,6 +251,7 @@ test('restringe acciones de estadísticas según rol y correo y bloquea borrador
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: true,
+    can_reactivate: false,
     can_delete_permanently: false
   });
 

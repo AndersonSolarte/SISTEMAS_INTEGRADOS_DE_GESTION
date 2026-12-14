@@ -31,6 +31,7 @@ export const resolveStatisticsPermissions = (user, serverPermissions = null) => 
       can_view_pdf: Boolean(serverPermissions.can_view_pdf),
       can_download_pdf: Boolean(serverPermissions.can_download_pdf),
       can_resend_pending: Boolean(serverPermissions.can_resend_pending),
+      can_reactivate: Boolean(serverPermissions.can_reactivate),
       can_delete_permanently: Boolean(serverPermissions.can_delete_permanently)
     };
   }
@@ -42,6 +43,7 @@ export const resolveStatisticsPermissions = (user, serverPermissions = null) => 
     can_view_pdf: isGeneralAdmin,
     can_download_pdf: isGeneralAdmin,
     can_resend_pending: isGeneralAdmin || isGestionProcesos,
+    can_reactivate: isGeneralAdmin || user?.role === 'administrador',
     can_delete_permanently: isGeneralAdmin
   };
 };
@@ -447,6 +449,7 @@ const ArchiveTableSection = React.memo(({
   onVisualizeMinute,
   onDownloadMinute,
   onResendPending,
+  onReactivateMinute,
   onDeleteMinutePermanently
 }) => {
   const [responsibleFilter, setResponsibleFilter] = useState('');
@@ -459,8 +462,9 @@ const ArchiveTableSection = React.memo(({
   const canViewPdf = Boolean(permissions?.can_view_pdf);
   const canDownloadPdf = Boolean(permissions?.can_download_pdf);
   const canResendPending = Boolean(permissions?.can_resend_pending);
+  const canReactivate = Boolean(permissions?.can_reactivate);
   const canDeleteMinute = Boolean(permissions?.can_delete_permanently);
-  const showActionsColumn = canViewPdf || canDownloadPdf || canResendPending || canDeleteMinute;
+  const showActionsColumn = canViewPdf || canDownloadPdf || canResendPending || canReactivate || canDeleteMinute;
 
   useEffect(() => {
     if (!canResendPending) setOnlyPendingFilter(false);
@@ -711,7 +715,7 @@ const ArchiveTableSection = React.memo(({
                 disableActions={Boolean(busyMinuteId)}
                 showActionsColumn={showActionsColumn}
                 hasRowActions={Boolean(
-                  canViewPdf || canDownloadPdf || canDeleteMinute || (canResendPending && hasPendingSignatures(row))
+                  canViewPdf || canDownloadPdf || canDeleteMinute || (canReactivate && row.lifecycle !== 'operational') || (canResendPending && hasPendingSignatures(row))
                 )}
                 onOpenMenu={handleOpenMenu}
               />
@@ -837,6 +841,18 @@ const ArchiveTableSection = React.memo(({
                 <FaDownload size={14} />
               </ListItemIcon>
               <ListItemText primary="Descargar acta" primaryTypographyProps={{ fontSize: 13.5, fontWeight: 700 }} />
+            </MenuItem>
+          )}
+
+          {canReactivate && menuState.row?.lifecycle !== 'operational' && (
+            <MenuItem onClick={() => {
+              const target = menuState.row;
+              handleCloseMenu();
+              if (target) onReactivateMinute(target);
+            }}>
+              <ListItemText primary="Reactivar acta por 30 días"
+                secondary="Disponible para el responsable en Mis actas"
+                primaryTypographyProps={{ fontSize: 13.5, fontWeight: 700 }} />
             </MenuItem>
           )}
 
@@ -1082,6 +1098,19 @@ export default function MeetingMinuteStatisticsDashboard({ initialFormat = null,
       await load();
     } catch (error) {
       enqueueSnackbar(error.response?.data?.message || 'No fue posible enviar las firmas pendientes.', { variant: 'error' });
+    } finally {
+      setBusyMinuteId(null);
+    }
+  }, [enqueueSnackbar, load]);
+
+  const reactivateArchivedMinute = useCallback(async (row) => {
+    setBusyMinuteId(row.id);
+    try {
+      const response = await meetingMinuteService.reactivateArchivedMinute(row.id);
+      enqueueSnackbar(response.message, { variant: 'success' });
+      await load();
+    } catch (error) {
+      enqueueSnackbar(error.response?.data?.message || 'No fue posible reactivar el acta.', { variant: 'error' });
     } finally {
       setBusyMinuteId(null);
     }
@@ -1682,6 +1711,7 @@ export default function MeetingMinuteStatisticsDashboard({ initialFormat = null,
           onVisualizeMinute={visualizeArchivedMinute}
           onDownloadMinute={downloadArchivedMinuteFile}
           onResendPending={resendArchivedPending}
+          onReactivateMinute={reactivateArchivedMinute}
           onDeleteMinutePermanently={deleteArchivedMinute}
         />
       </Stack>

@@ -1,12 +1,12 @@
 // Dependencies are injected so tests never send mail or connect to a database.
-const createArchiveNotifier = ({ sequelize, Minute, includes, Op, retentionMs, notify, logger = console }) => {
+const createArchiveNotifier = ({ sequelize, Minute, includes, Op, retentionMs, notify, expiredWhere, logger = console }) => {
   let running = false;
   return async () => {
     if (running) return;
     running = true;
     try {
       const where = {
-        created_at: { [Op.lte]: new Date(Date.now() - retentionMs) },
+        ...(expiredWhere ? { [Op.and]: expiredWhere() } : { created_at: { [Op.lte]: new Date(Date.now() - retentionMs) } }),
         deleted_at: null,
         archive_notified_at: null
       };

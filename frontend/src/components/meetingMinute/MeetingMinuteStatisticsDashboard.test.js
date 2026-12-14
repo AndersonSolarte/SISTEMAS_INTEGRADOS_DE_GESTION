@@ -27,6 +27,7 @@ jest.mock('notistack', () => ({
 }));
 
 jest.mock('../../services/meetingMinuteService', () => ({
+  reactivateArchivedMinute: jest.fn(),
   getStatistics: jest.fn(),
   downloadArchivedPdf: jest.fn(),
   resendArchivedPendingInvitations: jest.fn(),
@@ -395,18 +396,21 @@ test('resuelve permisos por rol/correo y excluye borradores o retiradas de firma
     can_view_pdf: true,
     can_download_pdf: true,
     can_resend_pending: true,
+    can_reactivate: true,
     can_delete_permanently: true
   });
   expect(resolveStatisticsPermissions({ email: 'acvaldes@unicesmag.edu.co', role: 'gestion_por_procesos' })).toEqual({
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: true,
+    can_reactivate: false,
     can_delete_permanently: false
   });
   expect(resolveStatisticsPermissions({ email: 'otro.admin@unicesmag.edu.co', role: 'administrador' })).toEqual({
     can_view_pdf: false,
     can_download_pdf: false,
     can_resend_pending: false,
+    can_reactivate: true,
     can_delete_permanently: false
   });
 
@@ -465,9 +469,8 @@ test('rol gestión por procesos visualiza tabla y únicamente puede enviar firma
   expect(screen.getByText('3 documento(s)')).toBeInTheDocument();
 });
 
-test('otros administradores y roles autorizados solo tienen acceso de lectura sin columna ni menú de acciones', async () => {
+test('roles sin permisos de acciones tienen acceso de lectura sin columna ni menú de acciones', async () => {
   for (const readOnlyUser of [
-    { id: 11, email: 'otro.admin@unicesmag.edu.co', role: 'administrador' },
     { id: 15, email: 'planeacion@unicesmag.edu.co', role: 'planeacion_estrategica' }
   ]) {
     mockAuthUser = readOnlyUser;
@@ -483,4 +486,19 @@ test('otros administradores y roles autorizados solo tienen acceso de lectura si
     expect(screen.queryByText('Enviar firmas a pendientes')).toBeNull();
     cleanup();
   }
+});
+
+
+test('administrador reactiva un acta archivada desde el menú y actualiza la tabla', async () => {
+  mockAuthUser = { id: 11, email: 'otro.admin@unicesmag.edu.co', role: 'administrador' };
+  meetingMinuteService.reactivateArchivedMinute.mockResolvedValue({ success: true, message: 'Acta reactivada por 30 días' });
+  render(<MeetingMinuteStatisticsDashboard />);
+  fireEvent.click(screen.getByRole('button', { name: /Ver estadísticas/i }));
+  await screen.findByText('ACTA-2026-005726379');
+  const buttons = screen.getAllByRole('button', { name: /Acciones del acta/i });
+  expect(buttons).toHaveLength(1);
+  fireEvent.click(buttons[0]);
+  fireEvent.click(screen.getByText('Reactivar acta por 30 días'));
+  await waitFor(() => expect(meetingMinuteService.reactivateArchivedMinute).toHaveBeenCalledWith('m-3'));
+  await waitFor(() => expect(meetingMinuteService.getStatistics).toHaveBeenCalledTimes(2));
 });
