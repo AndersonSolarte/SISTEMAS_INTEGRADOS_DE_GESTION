@@ -789,7 +789,8 @@ export default function PlanAccionConsulta({
           driveFileId,
           driveUrl,
           driveFolderUrl,
-          signaturesCount: (v.signatures || []).length
+          signaturesCount: (v.signatures || []).length,
+          canSign: v.status === 'signing' && Boolean(authUser?.id) && (m.participants || []).some(p => String(p.user_id) === String(authUser.id) && p.signature_required && p.status !== 'signed' && !(v.signatures || []).some(s => String(s.participant_id) === String(p.id)))
         });
       }
     });
@@ -815,7 +816,7 @@ export default function PlanAccionConsulta({
     }
 
     return list.sort((a, b) => new Date(b.finalizedAt || b.meetingDate || 0) - new Date(a.finalizedAt || a.meetingDate || 0));
-  }, [selectedPlan]);
+  }, [selectedPlan, authUser?.id]);
 
   // Períodos de monitoreo dinámicos del plan (1, 2, 3 o más según la vigencia)
   const periods = useMemo(() => {
@@ -2072,12 +2073,23 @@ export default function PlanAccionConsulta({
                       </TableCell>
                       <TableCell align="center" sx={{ verticalAlign: 'middle', py: 1.2 }}>
                         <Stack direction="row" spacing={1} justifyContent="center" alignItems="center">
-                          <Tooltip title="Consultar el acta oficial en el visor interno del sistema" arrow>
+                          <Tooltip title={acta.canSign ? 'Revisar el acta completa y registrar su firma pendiente' : 'Consultar el acta oficial en el visor interno del sistema'} arrow>
                             <Button
                               size="small"
                               variant="contained"
-                              startIcon={<VisibilityIcon sx={{ fontSize: 14 }} />}
-                              onClick={() => handlePreviewMinute(acta.minuteId, acta.meetingTitle)}
+                              startIcon={acta.canSign ? <EditNoteIcon sx={{ fontSize: 14 }} /> : <VisibilityIcon sx={{ fontSize: 14 }} />}
+                              onClick={async () => {
+                                if (!acta.canSign) {
+                                  handlePreviewMinute(acta.minuteId, acta.meetingTitle);
+                                  return;
+                                }
+                                try {
+                                  const result = await strategicPlanningService.accountMinuteSigning(acta.minuteId);
+                                  window.location.assign(result.signing_path);
+                                } catch (error) {
+                                  enqueueSnackbar(error.response?.data?.message || 'No fue posible abrir el acta para firma.', { variant: 'error' });
+                                }
+                              }}
                               sx={{
                                 textTransform: 'none',
                                 fontWeight: 850,
@@ -2085,13 +2097,14 @@ export default function PlanAccionConsulta({
                                 py: 0.45,
                                 px: 1.5,
                                 borderRadius: 2,
-                                bgcolor: '#1e40af',
+                                bgcolor: acta.canSign ? '#047857' : '#1e40af',
                                 color: '#ffffff',
                                 boxShadow: 'none',
-                                '&:hover': { bgcolor: '#1d4ed8' }
+                                whiteSpace: 'nowrap',
+                                '&:hover': { bgcolor: acta.canSign ? '#065f46' : '#1d4ed8' }
                               }}
                             >
-                              Visor
+                              {acta.canSign ? 'Firmar' : 'Visor'}
                             </Button>
                           </Tooltip>
                         </Stack>

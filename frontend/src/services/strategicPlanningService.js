@@ -96,6 +96,7 @@ const strategicPlanningService = {
   createMinute: (meetingId, payload = {}) => api.post(`${root}/meetings/${meetingId}/minutes`, payload).then(data),
   publishMinute: (minuteId, payload = {}) => api.post(`${root}/minutes/${minuteId}/publish`, payload).then(data),
   finalizeMinute: (minuteId, payload = {}) => api.post(`${root}/minutes/${minuteId}/finalize`, payload).then(data),
+  accountMinuteSigning: (minuteId) => api.post(`${root}/minutes/${minuteId}/account-signing`).then(response => response.data.data),
   downloadMinutePdf: (minuteId, type = 'original') => api.get(`${root}/minutes/${minuteId}/pdf`, { params: { type }, responseType: 'blob', timeout: 60000 }).then((response) => response.data),
   downloadMinuteWord: (minuteId) => api.get(`${root}/minutes/${minuteId}/word`, { responseType: 'blob', timeout: 60000 }).then((response) => response.data),
   downloadEvidence: (evidenceId, preview = false) => api.get(`${root}/evidence/${evidenceId}/download`, { params: preview ? { preview: true } : {}, responseType: 'blob', timeout: 60000 }).then((response) => response.data),

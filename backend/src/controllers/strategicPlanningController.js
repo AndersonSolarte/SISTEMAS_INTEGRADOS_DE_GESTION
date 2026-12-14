@@ -2699,6 +2699,19 @@ const createMinuteVersion = wrap(async (req, res) => {
 });
 
 const resolveStrategicSigningAccess = async (token, allowedStatuses = ['signing', 'finalized']) => {
+  const account = require('../services/minuteAccountSigning').verify(token);
+  if (account) {
+    const minute = await StrategicMinuteVersion.findByPk(account.minuteId);
+    const participant = minute && await StrategicMeetingParticipant.findOne({ where: {
+      id: account.participantId, user_id: account.userId, meeting_id: minute.meeting_id, signature_required: true
+    } });
+    if (participant && allowedStatuses.includes(minute.status)
+      && new Date(minute.token_expires_at).getTime() > Date.now()
+      && minute.public_token_hash === account.publication && minute.content_hash === account.contentHash) {
+      return { minute, participant, invitationVerified: true };
+    }
+    return { minute: null, participant: null, invitationVerified: false };
+  }
   const tokenHash = sha256(String(token || ''));
   const genericMinute = await StrategicMinuteVersion.findOne({
     where: {
@@ -2726,6 +2739,23 @@ const resolveStrategicSigningAccess = async (token, allowedStatuses = ['signing'
     ? { minute, participant, invitationVerified: true }
     : { minute: null, participant: null, invitationVerified: false };
 };
+
+const accountMinuteSigning = wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const minute = await StrategicMinuteVersion.findByPk(req.params.minuteId);
+  if (!minute || minute.status !== 'signing' || !minute.public_token_hash
+    || !(new Date(minute.token_expires_at).getTime() > Date.now())) {
+    throw Object.assign(new Error('El acta no está habilitada para firma.'), { statusCode: 409 });
+  }
+  const participant = await StrategicMeetingParticipant.findOne({ where: {
+    meeting_id: minute.meeting_id, user_id: req.user.id, signature_required: true
+  } });
+  if (!participant) throw Object.assign(new Error('No figura como firmante de esta acta.'), { statusCode: 403 });
+  const signed = await StrategicMinuteSignature.count({ where: { minute_version_id: minute.id, participant_id: participant.id } });
+  if (participant.status === 'signed' || signed) throw Object.assign(new Error('Su firma ya está registrada.'), { statusCode: 409 });
+  const token = require('../services/minuteAccountSigning').issue(minute, participant);
+  ok(res, { signing_path: `/firmar-acta/${token}` });
+});
 
 const publishMinute = wrap(async (req, res) => {
   const minute = await StrategicMinuteVersion.findByPk(req.params.minuteId);
@@ -2802,6 +2832,7 @@ const publishMinute = wrap(async (req, res) => {
   const meetingDate = meeting?.starts_at
     ? new Date(meeting.starts_at).toLocaleDateString('es-CO')
     : '';
+  const meetingContext = ({ formulation: 'concertación y apertura del Plan de Acción', concertation: 'concertación y apertura del Plan de Acción', monitoring_s1: 'primer seguimiento del Plan de Acción', monitoring_s2: 'segundo seguimiento del Plan de Acción' })[meeting?.type] || 'revisión del Plan de Acción';
   const invitationResults = await Promise.all(invitees.map(async (participant) => {
     const invitationToken = randomToken();
     const participantSigningUrl = `${baseUrl}/firmar-acta/${invitationToken}`;
@@ -2816,14 +2847,15 @@ const publishMinute = wrap(async (req, res) => {
       </div>` : '';
     const html = renderInstitutionalTemplate({
       title: isRevision ? 'Acta modificada · Nueva firma requerida' : 'Invitación para firmar acta',
-      introHtml: isRevision ? `
+      introHtml: `<p>Cordial saludo de paz y bien.</p><p>Estimado(a) <strong>${safeName}</strong>:</p><p>Luego de la reunión de ${escapeHtml(meetingContext)}${meetingDate ? `, realizada el <strong>${escapeHtml(meetingDate)}</strong>` : ''}, ponemos a su disposición el acta para su revisión y firma. Le invitamos a verificar la información y los compromisos consignados antes de registrar su firma.</p>` + (isRevision ? `
         <div style="margin:0 0 16px;padding:14px 16px;background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;color:#92400e;font-size:13.5px;line-height:1.55;">
           <strong style="display:block;margin-bottom:4px;font-size:14px;color:#b45309;">⚠️ Aviso de actualización de acta:</strong>
-          El contenido del acta de la reunión${meetingDate ? ` del <strong>${escapeHtml(meetingDate)}</strong>` : ''} <strong>sufrió modificaciones y ajustes recientes</strong>. Conforme al procedimiento institucional, se reactivó el proceso de firmas para todos los participantes sobre esta versión actualizada.
+          El acta de la reunión${meetingDate ? ` del <strong>${escapeHtml(meetingDate)}</strong>` : ''} <strong>ha sido actualizada</strong>. Conforme al procedimiento institucional, se ha habilitado nuevamente su revisión y firma sobre esta versión del documento.
         </div>
-        <p style="margin:0 0 16px;font-size:14px;color:#334155;">Hola <strong>${safeName}</strong>. Por favor revise el texto actualizado del documento y registre su firma electrónica a continuación:</p>
-      ` : `<p style="margin:0 0 18px;">Hola <strong>${safeName}</strong>. El acta de la reunión${meetingDate ? ` del <strong>${escapeHtml(meetingDate)}</strong>` : ''} está disponible para su revisión y firma.</p>`,
+        <p>Le solicitamos revisar los ajustes y registrar su firma en la versión actualizada.</p>
+      ` : ''),
       bodyHtml: `
+        ${meeting?.title ? `<p style="margin:0 0 16px;"><strong>Asunto de la reunión:</strong> ${escapeHtml(meeting.title)}</p>` : ''}
         <div style="text-align:center;margin:22px 0;">
           <a href="${escapeHtml(participantSigningUrl)}" style="display:inline-block;padding:13px 26px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:9px;font-weight:700;">${isRevision ? 'Revisar cambios y firmar acta' : 'Revisar y firmar el acta'}</a>
         </div>
@@ -2838,9 +2870,9 @@ const publishMinute = wrap(async (req, res) => {
       to: participant.email,
       replyTo: 'planeacionestrategica@unicesmag.edu.co',
       subject: isRevision ? 'Acta institucional actualizada para revisión y firma · COM-IF-FR-002' : 'Acta disponible para revisión y firma',
-      text: isRevision
+      text: `Cordial saludo de paz y bien.\n\nEstimado(a) ${participant.name || 'participante'}:\n\nLuego de la reunión de ${meetingContext}${meetingDate ? `, realizada el ${meetingDate}` : ''}, ponemos a su disposición el acta para su revisión y firma. Le invitamos a verificar la información y los compromisos consignados.\n\n` + (isRevision
         ? `AVISO: El acta de reunión del ${meetingDate || ''} sufrió modificaciones y ajustes. Se reactivó el flujo de firmas. Por favor revise la versión actualizada y registre su firma en: ${participantSigningUrl}\n\nSi tiene alguna observación o requiere un ajuste adicional, responda directamente a este correo o escriba a planeacionestrategica@unicesmag.edu.co.`
-        : `Hola ${participant.name || 'participante'}. Revise y firme el acta en: ${participantSigningUrl}\n\nSi tiene alguna observación o requiere un ajuste adicional, responda directamente a este correo o escriba a planeacionestrategica@unicesmag.edu.co.${participant.participant_type === 'external' ? `\n\nTratamiento de datos personales:\n${PRIVACY_POLICY_NOTICE}\n${PRIVACY_POLICY_URL}` : ''}`,
+        : `Revise y firme el acta en: ${participantSigningUrl}\n\nSi tiene alguna observación o requiere un ajuste adicional, responda directamente a este correo o escriba a planeacionestrategica@unicesmag.edu.co.${participant.participant_type === 'external' ? `\n\nTratamiento de datos personales:\n${PRIVACY_POLICY_NOTICE}\n${PRIVACY_POLICY_URL}` : ''}`),
       html
     });
     // Si el correo falla, conserve el enlace personal anterior. Así, un simple
@@ -4309,7 +4341,7 @@ module.exports = {
   listActionPlans, getMyActionPlans, getActionPlan, createActionPlan, updateActionPlan, updateStage1Timeline, deleteActionPlan, bulkDeleteActionPlans, bulkCreateActionPlans, addActionItem, reviewExecutionActionItem, downloadDynamicItemTemplate, previewDynamicItems, confirmDynamicItems, updateActionItem, listActionItemChanges, approveActionItemChange, deleteActionItem, replicateActionItem, searchActivitySuggestions,
   transitionActionPlan, sendActionPlanChatMessage, clearActionPlanChat, saveMonitoring, createMeeting, updateMeeting,
   improveMinuteText, generateMinuteSummary, createMinuteVersion, publishMinute, addProposal, resolveProposal,
-  getPublicMinute, requestExternalOtp, signInternal, signExternal, registerUserSignature, downloadMinuteWord, downloadMinutePdf, validateMinute, finalizeMinute,
+  getPublicMinute, requestExternalOtp, accountMinuteSigning, signInternal, signExternal, registerUserSignature, downloadMinuteWord, downloadMinutePdf, validateMinute, finalizeMinute,
   uploadEvidence, downloadEvidence, retrySync, getActionItemDriveFolder, getActionPlanMinutesDriveFolder, reconcile, syncActionRepository, closeTerm, previewBudget, confirmBudget, reverseBudget,
   previewHistorical, confirmHistorical, exportActionPlan, syncPlanDriveExcel, analytics, getPedLiveStatistics, listAudit, listSyncJobs,
   getPlanCalendarSchedule, listPlanUpcomingCalendar, startPlanCalendarConnect, disconnectPlanCalendar,

@@ -108,6 +108,7 @@ router.post('/minutes/:minuteId/proposals', permit(), c.addProposal);
 router.patch('/minute-proposals/:proposalId', permit('pei_formular'), c.resolveProposal);
 router.post('/minutes/:minuteId/publish', permit('pei_formular'), c.publishMinute);
 router.post('/minutes/:minuteId/sign-internal', permit(), c.signInternal);
+router.post('/minutes/:minuteId/account-signing', permit(), c.accountMinuteSigning);
 router.post('/minutes/:minuteId/finalize', permit('pei_formular'), c.finalizeMinute);
 router.get('/minutes/:minuteId/word', permit(), c.downloadMinuteWord);
 router.get('/minutes/:minuteId/pdf', permit(), c.downloadMinutePdf);
