@@ -13,7 +13,7 @@ export default function ActionPlanMonitoringRecognition({ enabled, plan, coverag
     : 'Pendiente de consolidación';
   const dependency = plan?.organizationalUnit?.name || plan?.dependency_name || 'su dependencia';
   const recognition = usePlanCompletionCelebration({
-    enabled: Boolean(enabled && !goalComplete && plan?.id),
+    enabled: Boolean(enabled && !goalComplete && plan?.id && coverage.complete && coverage.secondPeriodRecorded > 0),
     scopeKey: plan?.id ? `monitoring:${plan.id}` : '',
     progressNumeric: coverage.percent,
     totalActivities: coverage.expected
@@ -49,7 +49,6 @@ export default function ActionPlanMonitoringRecognition({ enabled, plan, coverag
           <Typography sx={{ fontWeight: 800, color: '#20395d', fontSize: 14 }}>{dependency}</Typography>
           <Typography sx={{ fontSize: 12, color: '#64748b', mt: 0.5 }}>Vigencia {plan?.term?.year || plan?.year} · {coverage.completedActivities} actividades con seguimiento registrado</Typography>
         </Box>
-        <Typography sx={{ mt: 1.5, fontSize: 11.5, color: '#64748b', lineHeight: 1.7 }}>Se ha completado el registro de las valoraciones correspondientes a los cortes aplicables. Este reconocimiento destaca el reporte del seguimiento; el porcentaje global expresa el cumplimiento de las metas registradas.</Typography>
         <Box sx={{ mt: 1.75, pt: 1.5, borderTop: '1px solid #e2e8f0' }}>
           <Typography sx={{ fontSize: 12, color: '#64748b', mb: 0.5 }}>Atentamente,</Typography>
           <Typography sx={{ fontSize: 13, fontWeight: 800, color: '#20395d' }}>Dirección de Planeación y Aseguramiento de la Calidad</Typography>

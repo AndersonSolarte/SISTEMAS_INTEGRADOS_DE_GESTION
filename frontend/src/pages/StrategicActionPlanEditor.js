@@ -1231,6 +1231,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       && detail?.id
       && (!planId || String(detail.id) === String(planId))
       && !loading
+      && monitoringCoverage.complete
+      && monitoringCoverage.secondPeriodRecorded > 0
     ),
     scopeKey: detail?.id ? `editor:${detail.id}` : '',
     progressNumeric: kpiStats.avgNumeric,

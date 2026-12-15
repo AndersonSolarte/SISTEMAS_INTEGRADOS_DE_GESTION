@@ -1,8 +1,13 @@
 import { actionPlanMonitoringCoverage as coverage } from './actionPlanMonitoringCoverage';
-const periods = [{ id: 's1' }, { id: 's2' }];
+const periods = [{ id: 's1', code: 'S1', position: 1 }, { id: 's2', code: 'S2', position: 2 }];
 const item = { indicator: 'Indicador', monitoringResults: [{ monitoring_period_id: 's1', physical_progress: 0 }, { monitoring_period_id: 's2', physical_progress: 40 }] };
 test('registered zero and partial progress complete monitoring without implying full goal achievement', () => {
-  expect(coverage([item], periods)).toEqual({ expected: 2, recorded: 2, completedActivities: 1, pending: [], percent: 100, complete: true });
+  expect(coverage([item], periods)).toEqual({ expected: 2, recorded: 2, completedActivities: 1, secondPeriodRecorded: 1, pending: [], percent: 100, complete: true });
+});
+test('S1 alone never qualifies as a second follow-up while a saved zero in S2 counts as a record', () => {
+  expect(coverage([item], [periods[0]])).toMatchObject({ complete: true, secondPeriodRecorded: 0 });
+  const zero = { indicator: 'Indicador', monitoringResults: [{ monitoring_period_id: 's2', physical_progress: 0 }] };
+  expect(coverage([zero], [periods[1]])).toMatchObject({ complete: true, secondPeriodRecorded: 1 });
 });
 test('blank, null, missing, invalid values and unconfigured periods never trigger recognition', () => {
   for (const physical_progress of [null, undefined, '', ' ', 'invalid']) {

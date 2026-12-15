@@ -13,6 +13,15 @@ const plans = ['a', 'b'].map((id, i) => ({ id, code: `2026-R${i + 1}`, title: `P
   organizationalUnit: { name: `Dependencia ${id}` }, items: [], meetings: [], metadata: {} }));
 const show = (path = '/dashboard/plan-accion-mi-plan') => render(<MemoryRouter initialEntries={[path]}><PlanAccionConsulta /></MemoryRouter>);
 
+test('does not open either recognition during S1 even if the current advance is 100 percent', async () => {
+  const plan = { ...plans[0], term: { ...plans[0].term, monitoringPeriods: [{ id: 's1', code: 'S1', position: 1 }] }, items: [{ id: 'first-cut', code: '2026-R1-001', activity: 'Actividad del primer corte', indicator: 'Indicador', monitoringResults: [{ monitoring_period_id: 's1', physical_progress: 100 }] }] };
+  strategicPlanningService.getMyActionPlans.mockResolvedValueOnce({ data: [plan] });
+  show('/dashboard/plan-accion-mi-plan?planId=a');
+  expect(await screen.findByText('Actividad del primer corte')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText('¡Enhorabuena!')).not.toBeInTheDocument();
+});
+
 test('recognizes completed legacy monitoring on leader reentry even with partial achievement and no individual indicator records', async () => {
   const plan = { ...plans[0], term: { ...plans[0].term, monitoringPeriods: [
     { id: 's1', code: 'S1', position: 1 }, { id: 's2', code: 'S2', position: 2 }

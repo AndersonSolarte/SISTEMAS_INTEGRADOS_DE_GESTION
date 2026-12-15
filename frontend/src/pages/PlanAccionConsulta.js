@@ -870,15 +870,14 @@ export default function PlanAccionConsulta({
     return { totalActivities, avgNumeric, avgProgress, totalEvidences, completedActivities, inProgressActivities, totalCoActivities };
   }, [selectedPlan, coResponsibleItems]);
 
+  const monitoringCoverage = useMemo(() => actionPlanMonitoringCoverage(selectedPlan?.items || [], periods, isPeriodApplicableToItem), [selectedPlan?.items, periods]);
+
   const completionCelebration = usePlanCompletionCelebration({
-    enabled: Boolean(!readOnly && selectedPlan?.id && !loading),
+    enabled: Boolean(!readOnly && selectedPlan?.id && !loading && monitoringCoverage.complete && monitoringCoverage.secondPeriodRecorded > 0),
     scopeKey: selectedPlan?.id ? `leader:${selectedPlan.id}` : '',
     progressNumeric: planMetrics.avgNumeric,
     totalActivities: planMetrics.totalActivities
   });
-
-  const monitoringCoverage = useMemo(() => actionPlanMonitoringCoverage(selectedPlan?.items || [], periods, isPeriodApplicableToItem), [selectedPlan?.items, periods]);
-
 
   const pmItemsCount = useMemo(() => {
     return (selectedPlan?.items || []).filter((it) => it.custom_values?.source_module === 'plan_mejoramiento').length;
