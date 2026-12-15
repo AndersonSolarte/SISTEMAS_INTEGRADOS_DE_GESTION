@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -61,6 +61,9 @@ import {
 import { useSnackbar } from 'notistack';
 import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
+import { downloadHistoricoExcel, downloadHistoricoConsolidado } from './exportHistoricoExcel';
+import { chartImageBounds } from './chartImageBounds';
+import { copyChartClipboard } from './copyChartClipboard';
 
 // ── PALETA INSTITUCIONAL UNICESMAG ──
 const BRAND_NAVY = '#1e3d6b';
@@ -120,24 +123,63 @@ const parsePeriodOrder = (periodLabel) => {
 const copyChartImage = async (cardEl, enqueueSnackbar) => {
   if (!cardEl) return;
   try {
-    const canvas = await html2canvas(cardEl, {
-      scale: 3,
-      useCORS: true,
-      backgroundColor: '#ffffff',
-      logging: false,
-      windowWidth: 1280, // Asegura que la captura se calcule con ancho de escritorio completo y tipografía equilibrada
-      ignoreElements: (el) => el.hasAttribute('data-no-export')
+    await copyChartClipboard(async () => {
+      // Conservar el ancho con el que Recharts calculó los SVG en pantalla.
+      // Un viewport fijo puede estrechar el clon y recortar los últimos períodos.
+      const cardRect = cardEl.getBoundingClientRect();
+      const captureWidth = Math.ceil(Math.max(
+        cardRect.width,
+        cardEl.scrollWidth,
+        ...Array.from(cardEl.querySelectorAll('*')).filter((el) => el instanceof HTMLElement).map((el) => (
+          el.getBoundingClientRect().left - cardRect.left + Math.max(el.clientWidth, el.scrollWidth)
+        ))
+      ));
+      const canvas = await html2canvas(cardEl, {
+        scale: 3,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        width: captureWidth,
+        windowWidth: Math.max(window.innerWidth, document.documentElement.clientWidth),
+        onclone: (_document, clonedCard) => {
+          clonedCard.style.width = `${captureWidth}px`;
+          clonedCard.style.maxWidth = 'none';
+          // Incluir también los gráficos anchos que usan desplazamiento horizontal.
+          const originals = [cardEl, ...cardEl.querySelectorAll('*')];
+          const clones = [clonedCard, ...clonedCard.querySelectorAll('*')];
+          originals.forEach((original, index) => {
+            const clone = clones[index];
+            if (clone && original instanceof HTMLElement && original.scrollWidth > original.clientWidth) {
+              clone.style.overflow = 'visible';
+              clone.style.width = `${original.scrollWidth}px`;
+              clone.style.maxWidth = 'none';
+              clone.scrollLeft = 0;
+            }
+            if (clone && original.matches('.recharts-responsive-container, .recharts-wrapper')) {
+              clone.style.width = `${original.getBoundingClientRect().width}px`;
+              clone.style.height = `${original.getBoundingClientRect().height}px`;
+              clone.style.flex = 'none';
+            }
+          });
+        },
+        ignoreElements: (el) => el.hasAttribute('data-no-export')
+      });
+      const context = canvas.getContext('2d');
+      const bounds = chartImageBounds(context.getImageData(0, 0, canvas.width, canvas.height), 24);
+      const cropped = document.createElement('canvas');
+      cropped.width = bounds.width;
+      cropped.height = bounds.height;
+      cropped.getContext('2d').drawImage(canvas, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, bounds.width, bounds.height);
+      return new Promise((resolve, reject) => {
+        cropped.toBlob((blob) => blob ? resolve(blob) : reject(new Error('EMPTY_CHART_IMAGE')), 'image/png');
+      });
     });
-    canvas.toBlob(async (blob) => {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        enqueueSnackbar('Gráfico copiado en alta resolución (listo para Word / Informe)', { variant: 'success' });
-      } catch {
-        enqueueSnackbar('No se pudo copiar directamente la imagen', { variant: 'warning' });
-      }
-    }, 'image/png');
-  } catch {
-    enqueueSnackbar('Error al capturar la imagen', { variant: 'error' });
+    enqueueSnackbar('Gráfico copiado en alta resolución (listo para Word / Informe)', { variant: 'success' });
+  } catch (error) {
+    const denied = error.name === 'NotAllowedError' || error.message === 'CLIPBOARD_UNAVAILABLE';
+    enqueueSnackbar(denied
+      ? 'El navegador bloqueó el portapapeles. Permite copiar en los permisos del sitio e inténtalo nuevamente.'
+      : 'No se pudo generar o copiar la imagen del gráfico. Inténtalo nuevamente.', { variant: 'error' });
   }
 };
 
@@ -539,7 +581,7 @@ const CategoryTracksChart = ({ data, seriesConfig }) => {
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" strokeWidth={1} />
-                    <XAxis
+                    <XAxis padding={{ left: 40, right: 40 }}
                       dataKey="periodo"
                       hide={!isLast}
                       tick={<CustomPeriodAxisTick />}
@@ -548,7 +590,7 @@ const CategoryTracksChart = ({ data, seriesConfig }) => {
                       interval={0}
                       height={46}
                     />
-                    <YAxis
+                    <YAxis tickMargin={10}
                       domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.35), 5)]}
                       hide
                     />
@@ -719,12 +761,12 @@ const StackedCategoryBarsChart = ({ data, seriesConfig }) => {
 
   return (
     <Box sx={{ width: '100%', overflowX: 'auto', py: 0.5 }}>
-      <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 450 }}>
+      <Box sx={{ width: '100%', minWidth: Math.max(580, data.length * 90), height: 450 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 32, right: 20, left: 0, bottom: 12 }}>
+          <BarChart data={data} margin={{ top: 32, right: 24, left: 12, bottom: 12 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-            <XAxis dataKey="periodo" tick={<CustomPeriodAxisTick />} interval={0} height={52} />
-            <YAxis tick={{ fill: '#64748b', fontSize: 11 }} />
+            <XAxis padding={{ left: 40, right: 40 }} dataKey="periodo" tick={<CustomPeriodAxisTick />} interval={0} height={52} />
+            <YAxis tickMargin={10} tick={{ fill: '#64748b', fontSize: 11 }} />
             <RechartsTooltip content={<CustomChartTooltip showTotal={true} />} />
             <Legend
               verticalAlign="top"
@@ -878,6 +920,7 @@ const CategoryKanbanCards = ({ data, seriesConfig }) => {
 // ── COMPONENTE PRINCIPAL DEL SEGMENTO HISTÓRICO ──
 export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
   const { enqueueSnackbar } = useSnackbar();
+  const filterId = useId();
 
   // Refs para capturas de imagen
   const chartRef1 = useRef(null);
@@ -916,6 +959,7 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
   const [selectedPrograma, setSelectedPrograma] = useState('');
   const [periodoDesde, setPeriodoDesde] = useState('');
   const [periodoHasta, setPeriodoHasta] = useState('');
+  const [hastaAutomatico, setHastaAutomatico] = useState(true);
   const [viewModes, setViewModes] = useState({
     total: 'chart',
     vinculacion: 'chart',
@@ -944,14 +988,14 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
   // Sincronización automática cuando carguen o se agreguen nuevos períodos/años a la base
   useEffect(() => {
     if (todosLosPeriodos.length > 0) {
-      if (!periodoHasta || !todosLosPeriodos.includes(periodoHasta)) {
+      if (hastaAutomatico || !periodoHasta || !todosLosPeriodos.includes(periodoHasta)) {
         setPeriodoHasta(ultimoPeriodo);
       }
       if (!periodoDesde || !todosLosPeriodos.includes(periodoDesde)) {
         setPeriodoDesde(periodoDefaultInicio);
       }
     }
-  }, [todosLosPeriodos, ultimoPeriodo, periodoDefaultInicio, periodoDesde, periodoHasta]);
+  }, [todosLosPeriodos, ultimoPeriodo, periodoDefaultInicio, periodoDesde, periodoHasta, hastaAutomatico]);
 
   // Filtrado de filas según el programa seleccionado
   const filteredDocentes = useMemo(() => {
@@ -1064,6 +1108,45 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
   }, [filteredDocentes, periodoDesde, periodoHasta]);
 
   // Exportar consolidado a Excel con múltiples hojas
+  const exportBlockToExcel = (key) => {
+    if (!metricasHistoricas.length) {
+      enqueueSnackbar('No hay datos para los filtros seleccionados', { variant: 'warning' });
+      return;
+    }
+    const configs = {
+      total: { title: 'Total Docentes', series: SERIES_TOTAL },
+      vinculacion: { title: 'Tipo de Vinculación', series: SERIES_VINCULACION },
+      contrato: { title: 'Contratación', series: SERIES_CONTRATACION },
+      formacion: { title: 'Nivel de Formación', series: SERIES_FORMACION },
+      escalafon: { title: 'Escalafón', series: SERIES_ESCALAFON }
+    };
+    const config = configs[key];
+    const columns = [{ key: 'periodo', label: 'Período Académico' }];
+    config.series.filter((s) => !(key === 'escalafon' && viewModes[key] === 'table' && s.key === 'titular')).forEach((s) => {
+      columns.push({ key: s.key, label: s.label });
+      const percentKey = { tc: 'pctTc', mt: 'pctMt', hc: 'pctHc', semestral: 'pctSemestral', anual: 'pctAnual' }[s.key];
+      if (percentKey && viewModes[key] !== 'chart') columns.push({ key: percentKey, label: `% ${s.short}`, percent: true, value: (r) => r[percentKey] / 100 });
+    });
+    if (viewModes[key] !== 'chart') {
+      if (key === 'total') columns.push(
+        { key: 'diffTotal', label: 'Diferencia (±)' },
+        { key: 'pctGrowth', label: 'Variación %', percent: true, value: (r) => r.pctGrowth / 100 },
+        { key: 'tendencia', label: 'Tendencia', value: (r) => r.diffTotal > 0 ? '↑' : r.diffTotal < 0 ? '↓' : '→' }
+      );
+      else {
+        if (key === 'escalafon') columns.push({ key: 'sinEscalafon', label: 'Sin Escalafón' });
+        columns.push({ key: 'total', label: 'Total', value: (r) => key === 'contrato' ? r.semestral + r.anual : r.total });
+        if (key === 'formacion') columns.push({ key: 'pctPosgrado', label: '% Con Posgrado', percent: true, value: (r) => r.pctPosgrado / 100 });
+      }
+    }
+    try {
+      downloadHistoricoExcel({ ...config, columns, rows: metricasHistoricas, viewMode: viewModes[key], chartType: chartTypes[key], programa: selectedPrograma });
+      enqueueSnackbar('Excel generado con los filtros seleccionados', { variant: 'success' });
+    } catch {
+      enqueueSnackbar('No se pudo generar el archivo Excel', { variant: 'error' });
+    }
+  };
+
   const exportAllToExcel = () => {
     try {
       const wb = XLSX.utils.book_new();
@@ -1136,7 +1219,7 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
       XLSX.utils.book_append_sheet(wb, wsEsc, 'Escalafón');
 
       const fileName = `Historico_Docentes_UNICESMAG_${selectedPrograma ? selectedPrograma.replace(/\s+/g, '_') : 'Institucional'}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      downloadHistoricoConsolidado(wb, fileName, selectedPrograma);
       enqueueSnackbar('Archivo Excel generado con éxito', { variant: 'success' });
     } catch {
       enqueueSnackbar('Error al exportar a Excel', { variant: 'error' });
@@ -1209,8 +1292,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
         >
           {/* Selector de Programa */}
           <FormControl size="small" fullWidth>
-            <InputLabel>Programa Académico</InputLabel>
+            <InputLabel id={`${filterId}-programa`}>Programa Académico</InputLabel>
             <Select
+              labelId={`${filterId}-programa`}
               value={selectedPrograma}
               label="Programa Académico"
               onChange={(e) => setSelectedPrograma(e.target.value)}
@@ -1229,11 +1313,18 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
 
           {/* Selector Período Desde */}
           <FormControl size="small" fullWidth>
-            <InputLabel>Desde Período</InputLabel>
+            <InputLabel id={`${filterId}-desde`}>Desde Período</InputLabel>
             <Select
+              labelId={`${filterId}-desde`}
               value={periodoDesde}
               label="Desde Período"
-              onChange={(e) => setPeriodoDesde(e.target.value)}
+              onChange={(e) => {
+                setPeriodoDesde(e.target.value);
+                if (parsePeriodOrder(e.target.value) > parsePeriodOrder(periodoHasta)) {
+                  setPeriodoHasta(e.target.value);
+                  setHastaAutomatico(false);
+                }
+              }}
               sx={{ bgcolor: '#ffffff', borderRadius: 1.8, fontWeight: 700 }}
             >
               {todosLosPeriodos.map((p) => (
@@ -1246,11 +1337,16 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
 
           {/* Selector Período Hasta */}
           <FormControl size="small" fullWidth>
-            <InputLabel>Hasta Período</InputLabel>
+            <InputLabel id={`${filterId}-hasta`}>Hasta Período</InputLabel>
             <Select
+              labelId={`${filterId}-hasta`}
               value={periodoHasta}
               label="Hasta Período"
-              onChange={(e) => setPeriodoHasta(e.target.value)}
+              onChange={(e) => {
+                setHastaAutomatico(false);
+                setPeriodoHasta(e.target.value);
+                if (parsePeriodOrder(e.target.value) < parsePeriodOrder(periodoDesde)) setPeriodoDesde(e.target.value);
+              }}
               sx={{ bgcolor: '#ffffff', borderRadius: 1.8, fontWeight: 700 }}
             >
               {todosLosPeriodos.map((p) => (
@@ -1268,6 +1364,7 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               setSelectedPrograma('');
               setPeriodoDesde(periodoDefaultInicio);
               setPeriodoHasta(ultimoPeriodo);
+              setHastaAutomatico(true);
             }}
             title="Restablecer filtros"
             sx={{
@@ -1370,6 +1467,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                 </Button>
               </ButtonGroup>
 
+              <Button size="small" startIcon={<DownloadIcon />} disabled={!metricasHistoricas.length} onClick={() => exportBlockToExcel('total')} sx={{ textTransform: 'none', fontWeight: 750 }}>
+                Exportar Excel
+              </Button>
               <MuiTooltip title="Copiar gráfico como imagen">
                 <IconButton size="small" onClick={() => copyChartImage(chartRef1.current, enqueueSnackbar)}>
                   <ContentCopyIcon fontSize="small" />
@@ -1393,17 +1493,17 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               <Box ref={chartRef1} sx={{ bgcolor: '#ffffff', p: 0.5, borderRadius: 2 }}>
                 {chartTypes.total === 'bars' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 430 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 430 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={metricasHistoricas} margin={{ top: 28, right: 15, left: 0, bottom: 10 }}>
+                        <BarChart data={metricasHistoricas} margin={{ top: 28, right: 24, left: 12, bottom: 10 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis
+                          <XAxis padding={{ left: 40, right: 40 }}
                             dataKey="periodo"
                             tick={<CustomPeriodAxisTick />}
                             interval={0}
                             height={52}
                           />
-                          <YAxis
+                          <YAxis tickMargin={10}
                             domain={[0, (dataMax) => Math.ceil(dataMax * 1.18)]}
                             tick={{ fill: '#64748b', fontSize: 11 }}
                           />
@@ -1423,9 +1523,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
 
                 {chartTypes.total === 'area' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 430 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 430 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={metricasHistoricas} margin={{ top: 28, right: 15, left: 0, bottom: 10 }}>
+                        <AreaChart data={metricasHistoricas} margin={{ top: 28, right: 24, left: 12, bottom: 10 }}>
                           <defs>
                             <linearGradient id="grad-total-area" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="5%" stopColor={BRAND_NAVY} stopOpacity={0.28} />
@@ -1433,8 +1533,8 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                             </linearGradient>
                           </defs>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis dataKey="periodo" tick={<CustomPeriodAxisTick />} interval={0} height={52} />
-                          <YAxis domain={[0, (dataMax) => Math.ceil(dataMax * 1.18)]} tick={{ fill: '#64748b', fontSize: 11 }} />
+                          <XAxis padding={{ left: 40, right: 40 }} dataKey="periodo" tick={<CustomPeriodAxisTick />} interval={0} height={52} />
+                          <YAxis tickMargin={10} domain={[0, (dataMax) => Math.ceil(dataMax * 1.18)]} tick={{ fill: '#64748b', fontSize: 11 }} />
                           <RechartsTooltip content={<CustomChartTooltip showTotal={false} />} />
                           <Area
                             type="linear"
@@ -1608,6 +1708,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                 </Button>
               </ButtonGroup>
 
+              <Button size="small" startIcon={<DownloadIcon />} disabled={!metricasHistoricas.length} onClick={() => exportBlockToExcel('vinculacion')} sx={{ textTransform: 'none', fontWeight: 750 }}>
+                Exportar Excel
+              </Button>
               <MuiTooltip title="Copiar gráfico como imagen">
                 <IconButton size="small" onClick={() => copyChartImage(chartRef2.current, enqueueSnackbar)}>
                   <ContentCopyIcon fontSize="small" />
@@ -1630,17 +1733,17 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               <Box ref={chartRef2} sx={{ bgcolor: '#ffffff', p: 0.5, borderRadius: 2 }}>
                 {chartTypes.vinculacion === 'lines' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 460 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 460 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 20, left: 0, bottom: 12 }}>
+                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 24, left: 12, bottom: 12 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis
+                          <XAxis padding={{ left: 40, right: 40 }}
                             dataKey="periodo"
                             tick={<CustomPeriodAxisTick />}
                             interval={0}
                             height={52}
                           />
-                          <YAxis domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
+                          <YAxis tickMargin={10} domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
                           <RechartsTooltip content={<CustomChartTooltip />} />
                           <Legend
                             verticalAlign="top"
@@ -1843,6 +1946,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                 </Button>
               </ButtonGroup>
 
+              <Button size="small" startIcon={<DownloadIcon />} disabled={!metricasHistoricas.length} onClick={() => exportBlockToExcel('contrato')} sx={{ textTransform: 'none', fontWeight: 750 }}>
+                Exportar Excel
+              </Button>
               <MuiTooltip title="Copiar gráfico como imagen">
                 <IconButton size="small" onClick={() => copyChartImage(chartRef3.current, enqueueSnackbar)}>
                   <ContentCopyIcon fontSize="small" />
@@ -1865,17 +1971,17 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               <Box ref={chartRef3} sx={{ bgcolor: '#ffffff', p: 0.5, borderRadius: 2 }}>
                 {chartTypes.contrato === 'lines' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 460 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 460 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 20, left: 0, bottom: 12 }}>
+                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 24, left: 12, bottom: 12 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis
+                          <XAxis padding={{ left: 40, right: 40 }}
                             dataKey="periodo"
                             tick={<CustomPeriodAxisTick />}
                             interval={0}
                             height={52}
                           />
-                          <YAxis domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
+                          <YAxis tickMargin={10} domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
                           <RechartsTooltip content={<CustomChartTooltip />} />
                           <Legend
                             verticalAlign="top"
@@ -2059,6 +2165,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                 </Button>
               </ButtonGroup>
 
+              <Button size="small" startIcon={<DownloadIcon />} disabled={!metricasHistoricas.length} onClick={() => exportBlockToExcel('formacion')} sx={{ textTransform: 'none', fontWeight: 750 }}>
+                Exportar Excel
+              </Button>
               <MuiTooltip title="Copiar gráfico como imagen">
                 <IconButton size="small" onClick={() => copyChartImage(chartRef4.current, enqueueSnackbar)}>
                   <ContentCopyIcon fontSize="small" />
@@ -2081,17 +2190,17 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               <Box ref={chartRef4} sx={{ bgcolor: '#ffffff', p: 0.5, borderRadius: 2 }}>
                 {chartTypes.formacion === 'lines' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 460 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 460 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 20, left: 0, bottom: 12 }}>
+                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 24, left: 12, bottom: 12 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis
+                          <XAxis padding={{ left: 40, right: 40 }}
                             dataKey="periodo"
                             tick={<CustomPeriodAxisTick />}
                             interval={0}
                             height={52}
                           />
-                          <YAxis domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
+                          <YAxis tickMargin={10} domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
                           <RechartsTooltip content={<CustomChartTooltip />} />
                           <Legend
                             verticalAlign="top"
@@ -2304,6 +2413,9 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
                 </Button>
               </ButtonGroup>
 
+              <Button size="small" startIcon={<DownloadIcon />} disabled={!metricasHistoricas.length} onClick={() => exportBlockToExcel('escalafon')} sx={{ textTransform: 'none', fontWeight: 750 }}>
+                Exportar Excel
+              </Button>
               <MuiTooltip title="Copiar gráfico como imagen">
                 <IconButton size="small" onClick={() => copyChartImage(chartRef5.current, enqueueSnackbar)}>
                   <ContentCopyIcon fontSize="small" />
@@ -2326,17 +2438,17 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
               <Box ref={chartRef5} sx={{ bgcolor: '#ffffff', p: 0.5, borderRadius: 2 }}>
                 {chartTypes.escalafon === 'lines' && (
                   <Box sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Box sx={{ width: '100%', minWidth: { xs: 580, md: '100%' }, height: 460 }}>
+                    <Box sx={{ width: '100%', minWidth: Math.max(580, metricasHistoricas.length * 90), height: 460 }}>
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 20, left: 0, bottom: 12 }}>
+                        <LineChart data={metricasHistoricas} margin={{ top: 32, right: 24, left: 12, bottom: 12 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                          <XAxis
+                          <XAxis padding={{ left: 40, right: 40 }}
                             dataKey="periodo"
                             tick={<CustomPeriodAxisTick />}
                             interval={0}
                             height={52}
                           />
-                          <YAxis domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
+                          <YAxis tickMargin={10} domain={[0, (dataMax) => Math.max(Math.ceil(dataMax * 1.25), 20)]} tick={{ fill: '#64748b', fontSize: 11 }} />
                           <RechartsTooltip content={<CustomChartTooltip />} />
                           <Legend
                             verticalAlign="top"

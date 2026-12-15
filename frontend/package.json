@@ -24,7 +24,8 @@
     "sweetalert2": "^11.26.25",
     "web-vitals": "^2.1.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "xlsx-js-style": "^1.2.0"
+    "xlsx-js-style": "^1.2.0",
+    "fflate": "0.3.11"
   },
   "scripts": {
     "start": "react-scripts start",
