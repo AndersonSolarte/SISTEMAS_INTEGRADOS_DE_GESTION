@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MeetingMinuteStatisticsDashboard, {
   hasPendingSignatures,
   matchesResponsible,
@@ -496,9 +496,45 @@ test('administrador reactiva un acta archivada desde el menú y actualiza la tab
   fireEvent.click(screen.getByRole('button', { name: /Ver estadísticas/i }));
   await screen.findByText('ACTA-2026-005726379');
   const buttons = screen.getAllByRole('button', { name: /Acciones del acta/i });
-  expect(buttons).toHaveLength(1);
-  fireEvent.click(buttons[0]);
+  expect(buttons).toHaveLength(3);
+  const row = screen.getByText('ACTA-2026-005726379').closest('tr');
+  fireEvent.click(within(row).getByRole('button', { name: /Acciones del acta/i }));
   fireEvent.click(screen.getByText('Reactivar acta por 30 días'));
   await waitFor(() => expect(meetingMinuteService.reactivateArchivedMinute).toHaveBeenCalledWith('m-3'));
   await waitFor(() => expect(meetingMinuteService.getStatistics).toHaveBeenCalledTimes(2));
+});
+
+test('reactivar una no oculta la opción de otra archivada del mismo responsable', async () => {
+  const before = JSON.parse(JSON.stringify(mockStatsPayload));
+  before.data.archive.forEach(row => {
+    row.responsible_document = '123';
+    row.responsible_name = 'Responsable compartido';
+    row.responsables = [{ name: 'Responsable compartido', document: '123', is_primary: true }];
+  });
+  before.data.archive[0].lifecycle = 'archived';
+  const after = JSON.parse(JSON.stringify(before));
+  after.data.archive[2].lifecycle = 'operational';
+  after.data.archive[2].retention = { expires_at: '2027-01-14T12:00:00Z', reactivated_at: '2026-12-15T12:00:00Z' };
+  meetingMinuteService.getStatistics.mockReset();
+  meetingMinuteService.getStatistics.mockResolvedValueOnce(before).mockResolvedValue(after);
+  meetingMinuteService.reactivateArchivedMinute.mockResolvedValue({ success: true, message: 'Acta reactivada por 30 días' });
+  render(<MeetingMinuteStatisticsDashboard />);
+  fireEvent.click(screen.getByRole('button', { name: /Ver estadísticas/i }));
+  await screen.findByText('ACTA-2026-005726379');
+  const chosen = screen.getByText('ACTA-2026-005726379').closest('tr');
+  fireEvent.click(within(chosen).getByRole('button', { name: /Acciones del acta/i }));
+  fireEvent.click(screen.getByText('Reactivar acta por 30 días'));
+  await screen.findByText('Reactivada hasta 14/01/2027');
+  expect(meetingMinuteService.reactivateArchivedMinute).toHaveBeenCalledTimes(1);
+  expect(meetingMinuteService.reactivateArchivedMinute).toHaveBeenCalledWith('m-3');
+
+  const other = screen.getByText('ACTA-2026-007520334').closest('tr');
+  expect(within(other).getByText('Archivada')).toBeInTheDocument();
+  fireEvent.click(within(other).getByRole('button', { name: /Acciones del acta/i }));
+  expect(screen.getByRole('menuitem', { name: /Reactivar acta por 30 días/i })).not.toHaveAttribute('aria-disabled', 'true');
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(within(chosen).getByRole('button', { name: /Acciones del acta/i })).toBeEnabled());
+  fireEvent.click(within(chosen).getByRole('button', { name: /Acciones del acta/i }));
+  expect(screen.getByRole('menuitem', { name: /Reactivar acta por 30 días/i })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByText(/Esta acta ya está activa hasta el 14\/01\/2027/)).toBeInTheDocument();
 });

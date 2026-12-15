@@ -18,16 +18,17 @@ test('vigencia original y reactivada vencen en el límite sin alterar la creaci�
   assert.match(retentionCondition({ literal: s => s }, 30 * DAY, false), /<= NOW\(\)/);
 });
 
-function fixture(admin = true, overrides = {}, mailResult = { success: true }) {
+function fixture(admin = true, overrides = {}, mailResult = { success: true }, otherRows = []) {
   const source = fs.readFileSync(path.join(__dirname, '../controllers/meetingMinuteController.js'), 'utf8');
   const code = source.slice(source.indexOf('const reactivateArchivedMinute ='), source.indexOf('const permanentlyDeleteArchivedMinute ='));
   const mails = [];
   const row = { id: 1, code: 'ACTA-2026-123', created_at: '2026-01-01', deleted_at: new Date(), status: 'signing', content: { titulo: 'Prueba' }, ...overrides };
-  row.update = async patch => Object.assign(row, patch);
+  const rows = [row, ...otherRows];
+  rows.forEach(minute => { minute.update = async patch => Object.assign(minute, patch); });
   const handler = vm.runInNewContext(`${code}\nreactivateArchivedMinute`, {
     wrap: fn => fn, isAdmin: () => admin, isGeneralAdmin: () => false,
     sequelize: { transaction: fn => fn({ LOCK: { UPDATE: 'UPDATE' } }) },
-    DigitalMeetingMinute: { findByPk: async () => row },
+    DigitalMeetingMinute: { findByPk: async id => rows.find(minute => String(minute.id) === String(id)) },
     minuteExpirationDate: m => expirationDate(m, 30 * DAY),
     resolveMinutePrimaryResponsible: async () => ({ name: 'Responsable', email: 'responsable@example.com' }),
     clean: s => String(s || ''), escapeHtml: s => s,
@@ -61,11 +62,44 @@ test('solo administrador reactiva; restaura visibilidad por 30 días y conserva 
   await assert.rejects(handler({ user: { id: 9 }, params: { id: 1 } }, {}), e => e.statusCode === 409);
 });
 
+test('reactivar un acta no habilita otras del mismo responsable ni impide reactivarlas después', async () => {
+  const otherArchived = {
+    id: 2, code: 'ACTA-2026-456', created_at: '2026-01-01', deleted_at: null,
+    status: 'draft', content: { titulo: 'Otra acta', responsable_document: '123' }
+  };
+  const active = {
+    id: 3, code: 'ACTA-2026-789', created_at: new Date().toISOString(), deleted_at: null,
+    status: 'signing', content: { titulo: 'Acta activa', responsable_document: '123' }
+  };
+  const otherSnapshot = JSON.stringify(otherArchived);
+  const activeSnapshot = JSON.stringify(active);
+  const { row, handler, mails } = fixture(true, {
+    content: { titulo: 'Acta elegida', responsable_document: '123' }
+  }, { success: true }, [otherArchived, active]);
+  const invoke = id => handler({ user: { id: 9 }, params: { id } }, { json() {} });
+  await invoke(1);
+  assert.ok(expirationDate(row, 30 * DAY).getTime() > Date.now());
+  assert.equal(JSON.stringify(otherArchived), otherSnapshot);
+  assert.equal(JSON.stringify(active), activeSnapshot);
+  assert.ok(expirationDate(otherArchived, 30 * DAY).getTime() < Date.now());
+  const chosenSnapshot = JSON.stringify(row);
+  await invoke(2);
+  assert.ok(expirationDate(otherArchived, 30 * DAY).getTime() > Date.now());
+  assert.equal(JSON.stringify(row), chosenSnapshot);
+  assert.equal(JSON.stringify(active), activeSnapshot);
+  assert.equal(mails.length, 2);
+  assert.match(mails[0].subject, /ACTA-2026-123/);
+  assert.match(mails[1].subject, /ACTA-2026-456/);
+  await assert.rejects(invoke(3), error => error.statusCode === 409);
+  assert.equal(mails.length, 2);
+});
+
 test('notifica únicamente al responsable con el acta, su disponibilidad y fecha límite', async () => {
   const { handler, mails } = fixture();
   let response;
   await handler({ user: { id: 9 }, params: { id: 1 } }, { json: r => { response = r; } });
   assert.equal(response.notification_sent, true);
+  assert.match(response.message, /ACTA-2026-123/);
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, 'responsable@example.com');
   assert.equal(mails[0].cc, undefined);

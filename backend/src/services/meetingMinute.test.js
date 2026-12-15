@@ -3,6 +3,38 @@ const test = require('node:test');
 const { isMeetingMinuteDocument } = require('../config/meetingMinuteConfig');
 const { generateActaBuffer } = require('./actaExportService');
 
+test('estadísticas mantiene la vigencia independiente de actas del mismo responsable', async (t) => {
+  const controller = require('../controllers/meetingMinuteController');
+  const { DigitalMeetingMinute } = require('../models');
+  const now = Date.now();
+  const expiry = new Date(now + 30 * 86400000).toISOString();
+  const rows = [
+    { id: 'chosen', status: 'draft', created_at: new Date(now - 60 * 86400000), deleted_at: null,
+      content: { responsable_document: '123', _reactivation: { activated_at: new Date(now).toISOString(), expires_at: expiry } } },
+    { id: 'other', status: 'draft', created_at: new Date(now - 60 * 86400000), deleted_at: null,
+      content: { responsable_document: '123' } },
+    { id: 'active', status: 'draft', created_at: new Date(now), deleted_at: null,
+      content: { responsable_document: '123' } }
+  ];
+  t.mock.method(DigitalMeetingMinute, 'findAll', async () => rows);
+  let payload;
+  await controller.getStatistics({ query: {}, user: { role: 'administrador' } }, {
+    json(data) { payload = data; }, status() { return this; }
+  });
+  assert.equal(payload.success, true);
+  const chosen = payload.data.archive.find(row => row.id === 'chosen');
+  const other = payload.data.archive.find(row => row.id === 'other');
+  const active = payload.data.archive.find(row => row.id === 'active');
+  assert.equal(chosen.lifecycle, 'operational');
+  assert.equal(chosen.retention.expires_at.toISOString(), expiry);
+  assert.ok(chosen.retention.reactivated_at);
+  assert.equal(other.lifecycle, 'archived');
+  assert.equal(other.retention.reactivated_at, null);
+  assert.equal(active.lifecycle, 'operational');
+  assert.equal(active.retention.reactivated_at, null);
+  assert.equal(payload.data.permissions.can_reactivate, true);
+});
+
 test('reconoce el formato institucional de asistencia y reunión', () => {
   assert.equal(isMeetingMinuteDocument({ codigo: 'COM-ID-FR-002', titulo: 'REGISTRO DE ASISTENCIA Y REUNIÓN' }), true);
   assert.equal(isMeetingMinuteDocument({ codigo: 'THM-DP-FR-002', titulo: 'REPORTE DE SALIDA' }), false);

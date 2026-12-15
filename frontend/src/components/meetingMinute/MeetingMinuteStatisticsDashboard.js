@@ -344,6 +344,11 @@ const ArchiveRow = React.memo(({
         <Stack spacing={0.5} alignItems="flex-start">
           <Chip size="small" label={status.label} sx={{ fontWeight: 800, color: status.color, bgcolor: status.soft }} />
           <Chip size="small" label={lifecycle.label} sx={{ fontWeight: 800, color: lifecycle.color, bgcolor: lifecycle.soft }} />
+          {row.lifecycle === 'operational' && row.retention?.expires_at && (
+            <Typography variant="caption" color="text.secondary">
+              {row.retention.reactivated_at ? 'Reactivada hasta' : 'Disponible hasta'} {displayDate(row.retention.expires_at)}
+            </Typography>
+          )}
         </Stack>
       </TableCell>
       <TableCell>
@@ -565,6 +570,12 @@ const ArchiveTableSection = React.memo(({
         />
       </Stack>
 
+      {canReactivate && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          La reactivación habilita únicamente el acta seleccionada durante 30 días. Las actas operativas ya están disponibles para sus responsables.
+        </Typography>
+      )}
+
       <Paper
         elevation={0}
         sx={{
@@ -715,7 +726,7 @@ const ArchiveTableSection = React.memo(({
                 disableActions={Boolean(busyMinuteId)}
                 showActionsColumn={showActionsColumn}
                 hasRowActions={Boolean(
-                  canViewPdf || canDownloadPdf || canDeleteMinute || (canReactivate && row.lifecycle !== 'operational') || (canResendPending && hasPendingSignatures(row))
+                  canViewPdf || canDownloadPdf || canDeleteMinute || canReactivate || (canResendPending && hasPendingSignatures(row))
                 )}
                 onOpenMenu={handleOpenMenu}
               />
@@ -844,14 +855,16 @@ const ArchiveTableSection = React.memo(({
             </MenuItem>
           )}
 
-          {canReactivate && menuState.row?.lifecycle !== 'operational' && (
-            <MenuItem onClick={() => {
+          {canReactivate && (
+            <MenuItem disabled={menuState.row?.lifecycle === 'operational'} onClick={() => {
               const target = menuState.row;
               handleCloseMenu();
               if (target) onReactivateMinute(target);
             }}>
               <ListItemText primary="Reactivar acta por 30 días"
-                secondary="Disponible para el responsable en Mis actas"
+                secondary={menuState.row?.lifecycle === 'operational'
+                  ? `Esta acta ya está activa${menuState.row.retention?.expires_at ? ` hasta el ${displayDate(menuState.row.retention.expires_at)}` : ''}. No necesita reactivación.`
+                  : 'Habilitar solo esta acta para el responsable en Mis actas'}
                 primaryTypographyProps={{ fontSize: 13.5, fontWeight: 700 }} />
             </MenuItem>
           )}

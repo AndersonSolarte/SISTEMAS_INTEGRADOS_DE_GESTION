@@ -1345,6 +1345,10 @@ const getStatistics = wrap(async (req, res) => {
       created_at: row.created_at,
       status: row.status,
       lifecycle: row.deleted_at ? 'deleted' : (isExpired ? 'archived' : 'operational'),
+      retention: {
+        expires_at: minuteExpirationDate(row),
+        reactivated_at: row.content?._reactivation?.activated_at || null
+      },
       creator: responsibleInfo.creator,
       creator_name: responsibleInfo.creator_name,
       creator_document: responsibleInfo.creator_document,
@@ -1539,8 +1543,8 @@ const reactivateArchivedMinute = wrap(async (req, res) => {
     console.warn('[meeting-minute] Correo de reactivación:', minute.id, error.message);
   }
   const message = notificationSent
-    ? 'Acta reactivada por 30 días. Se envió el correo de disponibilidad al responsable.'
-    : 'Acta reactivada por 30 días y disponible en Mis actas. No fue posible enviar el correo al responsable; verifique el servicio de correo.';
+    ? `Acta ${minute.code} reactivada por 30 días. Se envió el correo de disponibilidad al responsable.`
+    : `Acta ${minute.code} reactivada por 30 días y disponible en Mis actas. No fue posible enviar el correo al responsable; verifique el servicio de correo.`;
   res.json({ success: true, message, notification_sent: notificationSent, data: addRetentionMetadata(minute) });
 });
 
