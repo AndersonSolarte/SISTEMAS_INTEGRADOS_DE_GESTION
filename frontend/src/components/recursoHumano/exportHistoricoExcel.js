@@ -44,10 +44,12 @@ function presentationSettings(content, index, visual) {
   const freeze = index === 0 ? '<pane xSplit="1" ySplit="5" topLeftCell="B6" activePane="bottomRight" state="frozen"/>' : '';
   const views = `<sheetViews><sheetView showGridLines="0" zoomScale="85" workbookViewId="0"${visual ? ' tabSelected="1"' : ''}>${freeze}</sheetView></sheetViews>`;
   const settings = '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LUNICESMAG · SIAC&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter>';
-  return content.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, '')
+  let sheet = content.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, '')
     .replace(/<sheetPr[\s\S]*?<\/sheetPr>/, '')
-    .replace(/(<worksheet\b[^>]*>)/, `$1<sheetPr><tabColor rgb="${visual ? '10B7A5' : NAVY}"/><pageSetUpPr fitToPage="1"/></sheetPr>${views}`)
-    .replace('</worksheet>', `${settings}</worksheet>`);
+    .replace(/(<worksheet\b[^>]*>)/, `$1<sheetPr><tabColor rgb="${visual ? '10B7A5' : NAVY}"/><pageSetUpPr fitToPage="1"/></sheetPr>`);
+  // Excel exige el orden de CT_Worksheet; otros lectores aceptan XML fuera de orden.
+  sheet = sheet.replace(/(<dimension\b[^>]*\/>)/, `$1${views}`);
+  return sheet.replace(/(?=<(?:rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b|<\/worksheet>)/, settings);
 }
 
 function chartXml({ rows, series, title, type, columns, dataOffset = 0 }) {

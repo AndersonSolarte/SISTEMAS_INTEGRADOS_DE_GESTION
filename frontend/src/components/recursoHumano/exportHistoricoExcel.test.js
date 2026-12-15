@@ -58,6 +58,19 @@ test('oculta la cuadrícula, fija encabezados y prepara impresión horizontal', 
   expect(strFromU8(files['xl/drawings/drawing1.xml'])).toContain('<xdr:col>12</xdr:col>');
 });
 
+test.each(['bars', 'lines', 'area', 'tracks', 'kanban', 'infographic', 'table'])('respeta el orden XML de Excel en %s para evitar reparar una hoja vacía', (type) => {
+  const files = unzipSync(buildHistoricoWorkbook({ ...options, chartType: type, viewMode: type === 'table' ? 'table' : 'both' }));
+  const document = new DOMParser().parseFromString(strFromU8(files['xl/worksheets/sheet1.xml']), 'application/xml');
+  expect(document.querySelector('parsererror')).toBeNull();
+  const children = Array.from(document.documentElement.children, (el) => el.localName);
+  const order = ['sheetPr', 'dimension', 'sheetViews', 'cols', 'sheetData', 'autoFilter', 'mergeCells', 'pageMargins', 'pageSetup', 'headerFooter', 'ignoredErrors', 'drawing'];
+  const positions = children.map((name) => order.indexOf(name));
+  expect(positions.every((p) => p >= 0)).toBe(true);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  expect(new Set(children).size).toBe(children.length);
+  expect(document.querySelectorAll('sheetData c').length).toBeGreaterThan(0);
+});
+
 test('aplica el diseño al consolidado y conserva porcentajes numéricos', () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Período', 'Total', '%'], ['2026 IIP', 25, '80.0%']]), 'Docentes');
