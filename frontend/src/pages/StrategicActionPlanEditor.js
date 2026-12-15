@@ -27,6 +27,7 @@ import {
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { useAuth } from '../context/AuthContext';
+import { minuteSignatureState } from '../utils/minuteSignatureState';
 import strategicPlanningService from '../services/strategicPlanningService';
 import InstitutionalPolicyActivityField from '../components/InstitutionalPolicyActivityField';
 import { getActiveIndicators, getIndicatorProgress, getIndicatorObservations, calculateIndicatorFulfillment, calculateOverallFulfillment, filterEvidencesByIndicator } from '../utils/actionPlanIndicators';
@@ -780,7 +781,32 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
   }, [planId, selectedMeetingId, enqueueSnackbar]);
 
   useEffect(() => {
-    if (!open || editingActa || (latestMinute?.status !== 'signing' && activeMeeting?.status !== 'in_progress')) return undefined;
+    if (!open || tab !== 'export' || !planId) return undefined;
+    let disposed = false;
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden || hasUnsavedChangesRef.current || meetingSaveBusyRef.current) return;
+      pending = true;
+      try {
+        const response = await strategicPlanningService.getActionPlan(planId);
+        if (!disposed && !hasUnsavedChangesRef.current && response.data) setDetail(response.data);
+      } catch (_) { /* Retry on the next refresh, keeping the current table. */ }
+      finally { pending = false; }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 3500);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [open, tab, planId]);
+
+  useEffect(() => {
+    if (!open || tab === 'export' || editingActa || (latestMinute?.status !== 'signing' && activeMeeting?.status !== 'in_progress')) return undefined;
     // Sincronización en tiempo real cada 3.5 segundos mientras esté en firma
     const signatureRefresh = setInterval(() => handleRefreshSignatures(true), 3500);
     const onFocus = () => handleRefreshSignatures(true);
@@ -789,7 +815,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       clearInterval(signatureRefresh);
       window.removeEventListener('focus', onFocus);
     };
-  }, [open, editingActa, latestMinute?.id, latestMinute?.status, activeMeeting?.status, handleRefreshSignatures]);
+  }, [open, tab, editingActa, latestMinute?.id, latestMinute?.status, activeMeeting?.status, handleRefreshSignatures]);
 
   const handleDownloadPdf = async (type = 'original') => {
     setPdfMenuAnchor(null);
@@ -3635,7 +3661,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
           driveFileId,
           driveUrl,
           driveFolderUrl,
-          signaturesCount: (v.signatures || []).length
+          signaturesCount: (v.signatures || []).length,
+          ...minuteSignatureState(m, v, user?.id)
         });
       } else if (m.status || m.title) {
         list.push({
@@ -3676,7 +3703,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     }
 
     return list.sort((a, b) => new Date(b.finalizedAt || b.meetingDate || 0) - new Date(a.finalizedAt || a.meetingDate || 0));
-  }, [detail]);
+  }, [detail, user?.id]);
 
   const filteredActas = useMemo(() => {
     if (!minuteSearch.trim()) return planActas;
@@ -6709,6 +6736,16 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                     color: acta.status === 'finalized' ? '#15803d' : '#92400e'
                                   }}
                                 />
+                                {acta.status === 'signing' && acta.requiredCount > 0 && (
+                                  <Box sx={{ mt: 0.6, maxWidth: 280, mx: 'auto' }}>
+                                    <Typography sx={{ fontSize: 10.5, fontWeight: 700, color: '#475569' }}>
+                                      {acta.signedCount} de {acta.requiredCount} firmas registradas
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 10.5, color: '#92400e', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                                      {acta.pendingNames.length ? `Pendientes: ${acta.pendingNames.join(', ')}` : 'Firmas completas; formalización pendiente.'}
+                                    </Typography>
+                                  </Box>
+                                )}
                               </TableCell>
                               <TableCell align="center" sx={{ verticalAlign: 'middle', py: 1.2 }}>
                                 <Stack direction="row" spacing={1} justifyContent="center" alignItems="center">
@@ -6735,9 +6772,18 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                   )}
                                   <Button
                                     size="small"
-                                    variant="outlined"
-                                    startIcon={<Visibility sx={{ fontSize: 14 }} />}
-                                    onClick={() => {
+                                    variant={acta.canSign ? 'contained' : 'outlined'}
+                                    startIcon={acta.canSign ? <Edit sx={{ fontSize: 14 }} /> : <Visibility sx={{ fontSize: 14 }} />}
+                                    onClick={async () => {
+                                      if (acta.canSign) {
+                                        try {
+                                          const result = await strategicPlanningService.accountMinuteSigning(acta.minuteId);
+                                          window.location.assign(result.signing_path);
+                                        } catch (error) {
+                                          enqueueSnackbar(error.response?.data?.message || 'No fue posible abrir el acta para firma.', { variant: 'error' });
+                                        }
+                                        return;
+                                      }
                                       if (acta.minuteId) {
                                         handlePreviewMinute(acta.minuteId, acta.meetingTitle);
                                       } else if (acta.meetingId) {
@@ -6754,11 +6800,13 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                       px: 1,
                                       borderRadius: 2,
                                       borderColor: '#cbd5e1',
-                                      color: '#334155',
-                                      '&:hover': { bgcolor: '#f8fafc', borderColor: '#94a3b8' }
+                                      color: acta.canSign ? '#ffffff' : '#334155',
+                                      bgcolor: acta.canSign ? '#047857' : 'transparent',
+                                      whiteSpace: 'nowrap',
+                                      '&:hover': { bgcolor: acta.canSign ? '#065f46' : '#f8fafc', borderColor: '#94a3b8' }
                                     }}
                                   >
-                                    Visor
+                                    {acta.canSign ? 'Firmar' : 'Visor'}
                                   </Button>
                                 </Stack>
                               </TableCell>
