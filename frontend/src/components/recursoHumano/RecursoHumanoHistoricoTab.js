@@ -1122,25 +1122,23 @@ export default function RecursoHumanoHistoricoTab({ docenteRows = [] }) {
     };
     const config = configs[key];
     const columns = [{ key: 'periodo', label: 'Período Académico' }];
-    config.series.filter((s) => !(key === 'escalafon' && viewModes[key] === 'table' && s.key === 'titular')).forEach((s) => {
+    config.series.forEach((s) => {
       columns.push({ key: s.key, label: s.label });
       const percentKey = { tc: 'pctTc', mt: 'pctMt', hc: 'pctHc', semestral: 'pctSemestral', anual: 'pctAnual' }[s.key];
-      if (percentKey && viewModes[key] !== 'chart') columns.push({ key: percentKey, label: `% ${s.short}`, percent: true, value: (r) => r[percentKey] / 100 });
+      if (percentKey) columns.push({ key: percentKey, label: `% ${s.short}`, percent: true, value: (r) => r[percentKey] / 100 });
     });
-    if (viewModes[key] !== 'chart') {
-      if (key === 'total') columns.push(
-        { key: 'diffTotal', label: 'Diferencia (±)' },
-        { key: 'pctGrowth', label: 'Variación %', percent: true, value: (r) => r.pctGrowth / 100 },
-        { key: 'tendencia', label: 'Tendencia', value: (r) => r.diffTotal > 0 ? '↑' : r.diffTotal < 0 ? '↓' : '→' }
-      );
-      else {
-        if (key === 'escalafon') columns.push({ key: 'sinEscalafon', label: 'Sin Escalafón' });
-        columns.push({ key: 'total', label: 'Total', value: (r) => key === 'contrato' ? r.semestral + r.anual : r.total });
-        if (key === 'formacion') columns.push({ key: 'pctPosgrado', label: '% Con Posgrado', percent: true, value: (r) => r.pctPosgrado / 100 });
-      }
+    if (key === 'total') columns.push(
+      { key: 'diffTotal', label: 'Diferencia (±)' },
+      { key: 'pctGrowth', label: 'Variación %', percent: true, value: (r) => r.pctGrowth / 100 },
+      { key: 'tendencia', label: 'Tendencia', value: (r) => r.diffTotal > 0 ? '↑' : r.diffTotal < 0 ? '↓' : '→' }
+    );
+    else {
+      if (key === 'escalafon') columns.push({ key: 'sinEscalafon', label: 'Sin Escalafón' });
+      columns.push({ key: 'total', label: 'Total', value: (r) => key === 'contrato' ? r.semestral + r.anual : r.total });
+      if (key === 'formacion') columns.push({ key: 'pctPosgrado', label: '% Con Posgrado', percent: true, value: (r) => r.pctPosgrado / 100 });
     }
     try {
-      downloadHistoricoExcel({ ...config, columns, rows: metricasHistoricas, viewMode: viewModes[key], chartType: chartTypes[key], programa: selectedPrograma });
+      downloadHistoricoExcel({ ...config, columns, rows: metricasHistoricas, programa: selectedPrograma });
       enqueueSnackbar('Excel generado con los filtros seleccionados', { variant: 'success' });
     } catch {
       enqueueSnackbar('No se pudo generar el archivo Excel', { variant: 'error' });
