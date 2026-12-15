@@ -76,7 +76,11 @@ describe('ActionPlanCompletionCelebration', () => {
     expect(screen.getByText('Cumplimiento total · 4/4 actividades')).toBeInTheDocument();
     expect(screen.getByText('Departamento de Idiomas')).toBeInTheDocument();
     expect(screen.getByText('Plan de Acción 2026')).toBeInTheDocument();
-    expect(screen.getByText('Gracias por su compromiso con el Despliegue Estratégico 2026.')).toBeInTheDocument();
+    expect(screen.getByText('Cordial saludo de paz y bien.')).toBeInTheDocument();
+    expect(screen.getByText('Estimado(a) líder del Plan de Acción:')).toBeInTheDocument();
+    expect(screen.getByText(/reconoce el cumplimiento del 100 % de las metas registradas en la vigencia 2026/)).toBeInTheDocument();
+    expect(screen.getByText('Dirección de Planeación y Aseguramiento de la Calidad')).toBeInTheDocument();
+    expect(screen.getByAltText('Escudo Universidad CESMAG')).toBeInTheDocument();
 
     // Si planTitle ya contiene dependencyName, evita mostrar subtítulo redundante.
     rerender(

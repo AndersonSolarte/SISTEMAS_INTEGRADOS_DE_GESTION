@@ -578,9 +578,7 @@ export default function ActionPlanCompletionCelebration({
     ? `Cumplimiento total · ${safeCompleted}/${safeTotal} actividades`
     : 'Cumplimiento total';
 
-  const executiveMessage = resolvedYear
-    ? `Gracias por su compromiso con el Despliegue Estratégico ${resolvedYear}.`
-    : 'Gracias por su compromiso con el Despliegue Estratégico Institucional.';
+  const executiveMessage = `La Dirección de Planeación y Aseguramiento de la Calidad reconoce el cumplimiento del 100 % de las metas registradas${resolvedYear ? ` en la vigencia ${resolvedYear}` : ''}. Agradecemos su liderazgo y dedicación al fortalecimiento de la gestión estratégica y táctica de la Universidad CESMAG.`;
 
   return (
     <Portal>
@@ -602,7 +600,7 @@ export default function ActionPlanCompletionCelebration({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            p: { xs: 2, sm: 3 },
+            p: { xs: 1.5, sm: 2 },
             background: 'radial-gradient(circle at 50% 45%, rgba(31, 91, 163, 0.24) 0%, rgba(15, 23, 42, 0.74) 72%, rgba(9, 15, 32, 0.84) 100%)',
             backdropFilter: 'blur(6px)'
           }}
@@ -616,6 +614,9 @@ export default function ActionPlanCompletionCelebration({
               zIndex: 2,
               width: '100%',
               maxWidth: 468,
+              maxHeight: 'calc(100dvh - 32px)',
+              display: 'flex',
+              flexDirection: 'column',
               borderRadius: 4,
               bgcolor: '#FFFFFF',
               border: '1px solid rgba(44, 57, 103, 0.16)',
@@ -646,8 +647,9 @@ export default function ActionPlanCompletionCelebration({
               sx={{
                 position: 'relative',
                 px: 3,
-                pt: 2.8,
-                pb: 2.2,
+                pt: 1.6,
+                pb: 1.4,
+                flexShrink: 0,
                 textAlign: 'center',
                 background: `linear-gradient(135deg, ${CESMAG_AZUL_2} 0%, ${CESMAG_AZUL_1} 100%)`,
                 overflow: 'hidden'
@@ -700,8 +702,8 @@ export default function ActionPlanCompletionCelebration({
               >
                 <Box
                   sx={{
-                    width: 72,
-                    height: 72,
+                    width: 'clamp(44px, 8vh, 60px)',
+                    height: 'clamp(44px, 8vh, 60px)',
                     borderRadius: '50%',
                     bgcolor: '#FFFFFF',
                     p: 0.45,
@@ -709,7 +711,7 @@ export default function ActionPlanCompletionCelebration({
                     alignItems: 'center',
                     justifyContent: 'center',
                     boxShadow: '0 8px 22px rgba(15, 23, 42, 0.30)',
-                    mb: 1.25
+                    mb: 0.8
                   }}
                 >
                   <Box
@@ -744,6 +746,7 @@ export default function ActionPlanCompletionCelebration({
             <Box
               sx={{
                 height: 4,
+                flexShrink: 0,
                 background: `linear-gradient(90deg, ${CESMAG_ROJO_1} 0%, ${CESMAG_ROJO_2} 42%, ${CESMAG_VERDE} 64%, #10B981 100%)`
               }}
             />
@@ -751,9 +754,11 @@ export default function ActionPlanCompletionCelebration({
             {/* Cuerpo blanco sobrio y ejecutivo */}
             <Box
               sx={{
-                px: { xs: 3, sm: 4 },
-                pt: 2.8,
-                pb: 3.1,
+                px: { xs: 2.5, sm: 3 },
+                pt: 1.8,
+                pb: 2,
+                overflowY: 'auto',
+                minHeight: 0,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -764,7 +769,7 @@ export default function ActionPlanCompletionCelebration({
               <Typography
                 id="action-plan-celebration-title"
                 sx={{
-                  fontSize: { xs: 25, sm: 29 },
+                  fontSize: 'clamp(22px, 4vh, 27px)',
                   fontWeight: 800,
                   lineHeight: 1.15,
                   letterSpacing: -0.4,
@@ -774,10 +779,12 @@ export default function ActionPlanCompletionCelebration({
               >
                 ¡Enhorabuena!
               </Typography>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: CESMAG_AZUL_2, mt: 0.5 }}>Cordial saludo de paz y bien.</Typography>
+              <Typography sx={{ fontSize: 12, color: '#475569', mt: 0.5, mb: 1 }}>Estimado(a) líder del Plan de Acción:</Typography>
 
               <Typography
                 sx={{
-                  fontSize: { xs: 54, sm: 64 },
+                  fontSize: 'clamp(42px, 8vh, 58px)',
                   fontWeight: 900,
                   lineHeight: 1,
                   letterSpacing: -2,
@@ -798,7 +805,7 @@ export default function ActionPlanCompletionCelebration({
                 label={summaryPillLabel}
                 sx={{
                   mt: 1.1,
-                  mb: 2,
+                  mb: 1.2,
                   px: 0.6,
                   height: 26,
                   fontSize: 11.5,
@@ -841,23 +848,28 @@ export default function ActionPlanCompletionCelebration({
                   height: 3,
                   borderRadius: 99,
                   background: `linear-gradient(90deg, ${CESMAG_ROJO_1} 0%, ${CESMAG_ROJO_2} 100%)`,
-                  my: 1.6
+                  my: 1.2
                 }}
               />
 
               <Typography
                 id="action-plan-celebration-desc"
                 sx={{
-                  fontSize: 14,
+                  fontSize: 12.5,
                   fontWeight: 600,
                   lineHeight: 1.5,
                   color: '#334155',
                   maxWidth: 360,
-                  mb: 2.5
+                  mb: 1.5
                 }}
               >
                 {executiveMessage}
               </Typography>
+              <Box sx={{ mb: 1.5, width: '100%', borderTop: '1px solid #e2e8f0', pt: 1.2 }}>
+                <Typography sx={{ fontSize: 11, color: '#64748b' }}>Atentamente,</Typography>
+                <Typography sx={{ fontSize: 11.5, fontWeight: 800, color: CESMAG_AZUL_2 }}>Dirección de Planeación y Aseguramiento de la Calidad</Typography>
+                <Typography sx={{ fontSize: 11, color: '#64748b' }}>Universidad CESMAG</Typography>
+              </Box>
 
               <Button
                 variant="contained"

@@ -1,3 +1,6 @@
+import ActionPlanMonitoringRecognition from '../components/ActionPlanMonitoringRecognition';
+import MonitoringCoverageCard from '../components/MonitoringCoverageCard';
+import { actionPlanMonitoringCoverage } from '../utils/actionPlanMonitoringCoverage';
 import { minuteDriveSynchronized } from '../utils/minuteDriveStatus';
 import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
@@ -1218,6 +1221,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       pendingActivities
     };
   }, [detail?.items]);
+
+  const monitoringCoverage = actionPlanMonitoringCoverage(detail?.items || [], periods, isPeriodApplicableToItem);
 
   const completionCelebration = usePlanCompletionCelebration({
     enabled: Boolean(
@@ -7082,6 +7087,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                   </Paper>
                 </Box>
 
+                <MonitoringCoverageCard coverage={monitoringCoverage} />
+
                 {/* TABLA DEL PLAN DE TRABAJO Y SEGUIMIENTOS DINÁMICOS */}
                 <Paper
                   variant="outlined"
@@ -9638,6 +9645,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       </Dialog>
 
       {detail?.id && <ActionPlanChatButton count={chatThread.length} hidden={feedbackChatModalOpen} onClick={() => setFeedbackChatModalOpen(true)} />}
+
+      <ActionPlanMonitoringRecognition enabled={Boolean(open && detail?.id && (!planId || String(detail.id) === String(planId)) && !loading && !saving && !evalModalOpen)} plan={detail} coverage={monitoringCoverage} globalProgress={kpiStats.avgNumeric} goalComplete={kpiStats.avgNumeric >= 100} showCard={false} />
 
       <ActionPlanCompletionCelebration
         open={completionCelebration.open}

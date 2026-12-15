@@ -13,6 +13,20 @@ const plans = ['a', 'b'].map((id, i) => ({ id, code: `2026-R${i + 1}`, title: `P
   organizationalUnit: { name: `Dependencia ${id}` }, items: [], meetings: [], metadata: {} }));
 const show = (path = '/dashboard/plan-accion-mi-plan') => render(<MemoryRouter initialEntries={[path]}><PlanAccionConsulta /></MemoryRouter>);
 
+test('recognizes completed legacy monitoring on leader reentry even with partial achievement and no individual indicator records', async () => {
+  const plan = { ...plans[0], term: { ...plans[0].term, monitoringPeriods: [
+    { id: 's1', code: 'S1', position: 1 }, { id: 's2', code: 'S2', position: 2 }
+  ] }, items: [{ id: 'legacy', code: '2026-R74-001', activity: 'Actividad con avance parcial', indicator: 'Gestión',
+    custom_values: { indicadorResultado: 'Gestión', indicadorLogro: 'Logro', monitoring_indicators: { s1: { resultado: { progress: 50 } } } },
+    monitoringResults: [{ monitoring_period_id: 's1', physical_progress: 50 }, { monitoring_period_id: 's2', physical_progress: 0 }]
+  }] };
+  strategicPlanningService.getMyActionPlans.mockResolvedValueOnce({ data: [plan] });
+  show('/dashboard/plan-accion-mi-plan?planId=a');
+  expect(await screen.findByText('Gracias por su trabajo y dedicación')).toBeVisible();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.queryByText('¡Enhorabuena!')).not.toBeInTheDocument();
+});
+
 test('lists every activity without pagination and keeps the clicked row selected', async () => {
   const items = Array.from({ length: 12 }, (_, index) => ({ id: `activity-${index}`, code: `2026-R1-${index + 1}`, activity: `Actividad completa ${index + 1}`, indicator: 'Indicador', target: '100%', custom_values: {} }));
   render(<MemoryRouter><PlanAccionConsulta readOnly initialPlanData={{ ...plans[0], status: 'closed', items }} /></MemoryRouter>);

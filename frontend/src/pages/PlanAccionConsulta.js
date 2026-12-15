@@ -1,3 +1,4 @@
+import ActionPlanMonitoringRecognition from '../components/ActionPlanMonitoringRecognition';
 import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityTableText from '../components/ActivityTableText';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
@@ -52,6 +53,7 @@ import { getActionPlanProgressTone } from '../utils/actionPlanTrafficLight';
 import planAccionWorkflowService, { ESTADOS_WORKFLOW } from '../services/planAccionWorkflowService';
 import { availableMyActionPlans, selectMyActionPlan } from '../utils/myActionPlanSelection';
 import ActionPlanCompletionCelebration, { usePlanCompletionCelebration } from '../components/ActionPlanCompletionCelebration';
+import { actionPlanMonitoringCoverage } from '../utils/actionPlanMonitoringCoverage';
 
 const STATUS_CONFIG = {
   convocation: { label: 'Convocatoria', color: 'default', bg: '#f1f5f9', fg: '#475569' },
@@ -875,6 +877,9 @@ export default function PlanAccionConsulta({
     totalActivities: planMetrics.totalActivities
   });
 
+  const monitoringCoverage = useMemo(() => actionPlanMonitoringCoverage(selectedPlan?.items || [], periods, isPeriodApplicableToItem), [selectedPlan?.items, periods]);
+
+
   const pmItemsCount = useMemo(() => {
     return (selectedPlan?.items || []).filter((it) => it.custom_values?.source_module === 'plan_mejoramiento').length;
   }, [selectedPlan?.items]);
@@ -1485,6 +1490,8 @@ export default function PlanAccionConsulta({
           </Paper>
         </Box>
       </Box>
+
+      <ActionPlanMonitoringRecognition enabled={Boolean(!readOnly && selectedPlan?.id && !loading)} plan={selectedPlan} coverage={monitoringCoverage} globalProgress={planMetrics.avgNumeric} goalComplete={planMetrics.avgNumeric >= 100} />
 
       {/* 4. Banner Institucional de Concertación y Aprobación */}
       {isOwnerValidation ? (
@@ -4474,6 +4481,7 @@ export default function PlanAccionConsulta({
         completedActivities={planMetrics.completedActivities}
         totalActivities={planMetrics.totalActivities}
       />
+
     </Stack>
   );
 }
