@@ -5,6 +5,7 @@ import {
   VerifiedRounded as VerifiedRoundedIcon
 } from '@mui/icons-material';
 import logoCesmag from '../assets/logo-cesmag.png';
+import { claimRecognitionDisplay } from '../utils/recognitionDisplayLimit';
 
 // Colores oficiales Manual de Identidad Visual Universidad CESMAG + verde cumplimiento
 const CESMAG_AZUL_1 = '#1F5BA3';
@@ -73,17 +74,22 @@ export function usePlanCompletionCelebration({
   enabled = true,
   scopeKey = '',
   progressNumeric = 0,
-  totalActivities = 0
+  totalActivities = 0,
+  displayLimit = null
 }) {
   const [open, setOpen] = useState(false);
   const prevRef = useRef({ enabled: false, scopeKey: '', progressNumeric: null });
+  const limitRef = useRef(displayLimit);
+  limitRef.current = displayLimit;
+  const closed = displayLimit?.plan?.status === 'closed';
+  const limitUserId = displayLimit?.userId;
 
   useEffect(() => {
     const normalizedScope = String(scopeKey || '').trim();
     const numericProgress = Number(progressNumeric);
     const numericTotal = Number(totalActivities);
 
-    if (!enabled || !normalizedScope) {
+    if (!enabled || !normalizedScope || closed) {
       prevRef.current = { enabled: false, scopeKey: '', progressNumeric: null };
       setOpen(false);
       return;
@@ -114,7 +120,7 @@ export function usePlanCompletionCelebration({
       && prev.progressNumeric < 100;
 
     if (isNewEntry || isLiveTransition) {
-      setOpen(true);
+      setOpen(limitRef.current ? Boolean(claimRecognitionDisplay(limitRef.current)) : true);
     }
 
     prevRef.current = {
@@ -122,7 +128,7 @@ export function usePlanCompletionCelebration({
       scopeKey: normalizedScope,
       progressNumeric: safeProgress
     };
-  }, [enabled, scopeKey, progressNumeric, totalActivities]);
+  }, [enabled, scopeKey, progressNumeric, totalActivities, closed, limitUserId]);
 
   const close = useCallback(() => setOpen(false), []);
 

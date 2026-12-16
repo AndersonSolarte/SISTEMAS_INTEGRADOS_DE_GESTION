@@ -7,7 +7,7 @@ import escudoCesmag from '../assets/logo-cesmag.png';
 
 export { default as MonitoringCoverageCard } from './MonitoringCoverageCard';
 
-export default function ActionPlanMonitoringRecognition({ enabled, plan, coverage, globalProgress = null, goalComplete = false, showCard = true }) {
+export default function ActionPlanMonitoringRecognition({ enabled, plan, userId, coverage, globalProgress = null, goalComplete = false, showCard = true }) {
   const progress = globalProgress !== null && globalProgress !== undefined && Number.isFinite(Number(globalProgress))
     ? Number(globalProgress).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' %'
     : 'Pendiente de consolidación';
@@ -16,7 +16,8 @@ export default function ActionPlanMonitoringRecognition({ enabled, plan, coverag
     enabled: Boolean(enabled && !goalComplete && plan?.id && coverage.complete && coverage.secondPeriodRecorded > 0),
     scopeKey: plan?.id ? `monitoring:${plan.id}` : '',
     progressNumeric: coverage.percent,
-    totalActivities: coverage.expected
+    totalActivities: coverage.expected,
+    displayLimit: { plan, userId }
   });
   return <>
     {showCard && <MonitoringCoverageCard coverage={coverage} />}

@@ -4,6 +4,7 @@ const { auth } = require('../middlewares/auth');
 const { requireStrategicPermission: permit } = require('../middlewares/strategicPlanningPermission');
 const { actionPlanReadAccess } = require('../middlewares/actionPlanReadAccess');
 const c = require('../controllers/strategicPlanningController');
+const notebook = require('../controllers/actionPlanNotebookController');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: Number(process.env.SIAC_PEI_MAX_UPLOAD_BYTES || 25 * 1024 * 1024) } });
@@ -23,6 +24,8 @@ router.use((req, res, next) => {
   next();
 });
 router.get('/bootstrap', permit(), c.bootstrap);
+router.get('/action-plans/:id/notebook', notebook.getNotebook);
+router.put('/action-plans/:id/notebook', notebook.saveNotebook);
 router.get('/plans', permit('pei_consulta_ejecutiva'), c.listPlans);
 router.post('/plans', permit('pei_configurar'), c.createPlan);
 router.patch('/plans/:id', permit('pei_configurar'), c.updatePlan);

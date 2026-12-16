@@ -113,6 +113,7 @@ const ensureStrategicPlanningColumns = async () => {
 const syncStrategicPlanningModels = async () => {
   await ensureStrategicPlanningColumns();
   for (const model of strategicPlanningModels) await model.sync();
+  await require('./actionPlanNotebookSchema').ensureActionPlanNotebookColumns();
 };
 
 const seedCatalogFromUsers = async (strategicPlanId) => {

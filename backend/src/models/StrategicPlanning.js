@@ -150,6 +150,15 @@ const StrategicActionPlan = sequelize.define('StrategicActionPlan', {
   deleted_at: { type: DataTypes.DATE, allowNull: true }
 }, commonOptions('pei_action_plans', [{ fields: ['term_id', 'status'] }, { fields: ['catalog_item_id'] }]));
 
+const StrategicActionPlanNotebook = sequelize.define('StrategicActionPlanNotebook', {
+  action_plan_id: { type: DataTypes.UUID, primaryKey: true, references: { model: 'pei_action_plans', key: 'id' }, onDelete: 'CASCADE' },
+  text: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+  commitments: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+  conclusions: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+  revision: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+  updated_by: userId(false)
+}, commonOptions('pei_action_plan_notebooks'));
+
 const StrategicActionItem = sequelize.define('StrategicActionItem', {
   id: uuidPk(),
   action_plan_id: { type: DataTypes.UUID, allowNull: false },
@@ -547,6 +556,7 @@ const models = {
   StrategicFieldDefinition,
   StrategicMonitoringPeriod,
   StrategicActionPlan,
+  StrategicActionPlanNotebook,
   StrategicActionItem,
   StrategicActionItemVersion,
   StrategicActionItemChange,

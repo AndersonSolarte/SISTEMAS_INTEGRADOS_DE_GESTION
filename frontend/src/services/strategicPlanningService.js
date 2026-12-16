@@ -60,6 +60,8 @@ const strategicPlanningService = {
   listActionPlans: (params = {}) => api.get(`${root}/action-plans`, { params }).then(data),
   getMyActionPlans: () => api.get(`${root}/my-action-plans`).then(data),
   getActionPlan: (id) => api.get(`${root}/action-plans/${id}`, { timeout: 30000 }).then(data),
+  getPlanNotebook: (id) => api.get(`${root}/action-plans/${id}/notebook`).then(response => response.data.data),
+  savePlanNotebook: (id, payload) => api.put(`${root}/action-plans/${id}/notebook`, payload).then(response => response.data.data),
   exportActionPlan: (id) => api.get(`${root}/action-plans/${id}/export`, { responseType: 'blob', timeout: 60000 }).then((response) => {
     const disposition = response.headers?.['content-disposition'] || '';
     const name = /filename="([^"]+)"/.exec(disposition)?.[1];

@@ -1,4 +1,5 @@
 import ActionPlanMonitoringRecognition from '../components/ActionPlanMonitoringRecognition';
+import ActionPlanNotebook from '../components/ActionPlanNotebook';
 import MonitoringCoverageCard from '../components/MonitoringCoverageCard';
 import { actionPlanMonitoringCoverage } from '../utils/actionPlanMonitoringCoverage';
 import { minuteDriveSynchronized } from '../utils/minuteDriveStatus';
@@ -8,7 +9,7 @@ import useActivityTableSelection, { compactActivityTableSx, activityTableContain
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
 import { actionPlanSigningMeeting } from '../utils/actionPlanSigningMeeting';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
-import { actionPlanMinuteRichText } from '../utils/actionPlanMinuteRichText';
+import { actionPlanMinuteRichText, generatedActionPlanMinute } from '../utils/actionPlanMinuteRichText';
 import { ACTION_PLAN_MINUTE_KINDS, actionPlanMinuteKind, actionPlanMinuteConfig } from '../utils/actionPlanMinuteKind';
 import ActionItemChangeReviewPanel from '../components/ActionItemChangeReviewPanel';
 import { activityChangeEditPayload } from '../utils/activityChangeEditPayload';
@@ -1236,7 +1237,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
     ),
     scopeKey: detail?.id ? `editor:${detail.id}` : '',
     progressNumeric: kpiStats.avgNumeric,
-    totalActivities: kpiStats.totalActivities
+    totalActivities: kpiStats.totalActivities,
+    displayLimit: { plan: detail, userId: user?.id }
   });
 
   const schemaFields = useMemo(() => (Array.isArray(formSchema?.fields) ? formSchema.fields : []).filter((f) => f && f.active !== false), [formSchema?.fields]);
@@ -3245,7 +3247,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
       const firstItem = detail.items[0] || {};
       const targetObjective = detail.items.length === 1
         ? `Concertación y revisión de la actividad: ${firstItem.activity || ''}`.trim()
-        : `Concertación y concertación del Plan de Acción Institucional (${detail.items.length} actividades) para la vigencia ${detail.term?.year || ''}.`.trim();
+        : `Concertación y revisión del Plan de Acción Institucional (${detail.items.length} actividades) para la vigencia ${detail.term?.year || ''}.`.trim();
 
       const response = await strategicPlanningService.generateMinuteSummary(planId, {
         type: meeting.type || 'formulation',
@@ -3253,15 +3255,16 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
         audio_file_name: audioFile?.name || null
       });
       if (minuteGenerationContextRef.current !== generationContext) return;
-      const objective = actionPlanMinuteRichText(response.data?.objective || targetObjective);
-      const development = actionPlanMinuteRichText(response.data?.development || '');
-      const conclusions = actionPlanMinuteRichText(response.data?.conclusions || '');
-      if (!development || !conclusions) throw new Error('No se recibió un resumen completo.');
+      const { objective, development, conclusions } = generatedActionPlanMinute(response.data, targetObjective);
       setMeeting((previous) => ({ ...previous, objective, development, conclusions }));
       if (response.data?.writing_mode === 'structured_records') {
-        enqueueSnackbar(actionPlanMinuteAiNotice(response.data?.writing_reason), { variant: 'info' });
+        enqueueSnackbar(actionPlanMinuteAiNotice(response.data?.writing_reason) + (response.data?.conclusions_source === 'plan_notebook' ? ' Las conclusiones conservan las notas originales del plan, sin cambios de redacción.' : response.data?.conclusions_source === 'no_notes' ? ' Conclusiones / Compromisos queda en blanco porque no hay notas guardadas.' : ''), { variant: 'info' });
       } else {
-        enqueueSnackbar(`Acta actualizada desde ${response.data?.activities_analyzed || detail.items.length} actividades${audioFile ? ` y soporte de audio (${audioFile.name})` : ''}. Revísela antes de guardar.`, { variant: 'success' });
+        enqueueSnackbar(response.data?.conclusions_source === 'no_notes'
+          ? 'Objetivo y desarrollo generados desde el seguimiento. Conclusiones / Compromisos queda en blanco porque no hay notas guardadas.'
+          : response.data?.conclusions_source === 'plan_notebook'
+          ? 'Objetivo y desarrollo generados desde el seguimiento. Conclusiones redactadas desde las notas del plan, conservando cada punto. Revise el borrador antes de guardar.'
+          : `Acta actualizada desde ${response.data?.activities_analyzed || detail.items.length} actividades. Revísela antes de guardar.`, { variant: 'success' });
       }
     } catch (error) {
       enqueueSnackbar(error.response?.data?.message || error.message || 'No fue posible generar el resumen del acta.', { variant: 'error' });
@@ -4083,6 +4086,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
               )}
             </Box>
             <Stack direction="row" spacing={1.25} useFlexGap alignItems="center" sx={{ position: 'relative', zIndex: 1, flexShrink: 0, maxWidth: '100%' }} flexWrap="wrap">
+              {tab === 'workflow' && canManageObservations && detail?.id && !loading && <ActionPlanNotebook key={detail.id} planId={detail.id} planCode={detail.code} planTitle={detail.title || detail.organizationalUnit?.name} />}
               {detail && ['owner_validation', 'formulation', 'technical_review'].includes(detail.status) && (
                 <Button
                   variant="contained"
@@ -9648,7 +9652,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
 
       {detail?.id && <ActionPlanChatButton count={chatThread.length} hidden={feedbackChatModalOpen} onClick={() => setFeedbackChatModalOpen(true)} />}
 
-      <ActionPlanMonitoringRecognition enabled={Boolean(open && detail?.id && (!planId || String(detail.id) === String(planId)) && !loading && !saving && !evalModalOpen)} plan={detail} coverage={monitoringCoverage} globalProgress={kpiStats.avgNumeric} goalComplete={kpiStats.avgNumeric >= 100} showCard={false} />
+      <ActionPlanMonitoringRecognition enabled={Boolean(open && detail?.id && (!planId || String(detail.id) === String(planId)) && !loading && !saving && !evalModalOpen)} plan={detail} userId={user?.id} coverage={monitoringCoverage} globalProgress={kpiStats.avgNumeric} goalComplete={kpiStats.avgNumeric >= 100} showCard={false} />
 
       <ActionPlanCompletionCelebration
         open={completionCelebration.open}

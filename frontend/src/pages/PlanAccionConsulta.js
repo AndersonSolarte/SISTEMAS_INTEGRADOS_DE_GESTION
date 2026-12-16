@@ -876,7 +876,8 @@ export default function PlanAccionConsulta({
     enabled: Boolean(!readOnly && selectedPlan?.id && !loading && monitoringCoverage.complete && monitoringCoverage.secondPeriodRecorded > 0),
     scopeKey: selectedPlan?.id ? `leader:${selectedPlan.id}` : '',
     progressNumeric: planMetrics.avgNumeric,
-    totalActivities: planMetrics.totalActivities
+    totalActivities: planMetrics.totalActivities,
+    displayLimit: { plan: selectedPlan, userId }
   });
 
   const pmItemsCount = useMemo(() => {
@@ -1490,7 +1491,7 @@ export default function PlanAccionConsulta({
         </Box>
       </Box>
 
-      <ActionPlanMonitoringRecognition enabled={Boolean(!readOnly && selectedPlan?.id && !loading)} plan={selectedPlan} coverage={monitoringCoverage} globalProgress={planMetrics.avgNumeric} goalComplete={planMetrics.avgNumeric >= 100} />
+      <ActionPlanMonitoringRecognition enabled={Boolean(!readOnly && selectedPlan?.id && !loading)} plan={selectedPlan} userId={userId} coverage={monitoringCoverage} globalProgress={planMetrics.avgNumeric} goalComplete={planMetrics.avgNumeric >= 100} />
 
       {/* 4. Banner Institucional de Concertación y Aprobación */}
       {isOwnerValidation ? (

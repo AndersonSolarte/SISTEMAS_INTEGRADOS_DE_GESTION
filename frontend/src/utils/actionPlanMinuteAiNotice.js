@@ -8,7 +8,8 @@ export function actionPlanMinuteAiNotice(reason) {
     timeout: 'La IA no respondió dentro del tiempo disponible.',
     connection_error: 'No fue posible conectar con el servicio de IA.',
     incomplete_response: 'La respuesta de IA quedó incompleta.',
-    invalid_response: 'La respuesta de IA no incluyó una estructura válida para todas las actividades.'
+    invalid_response: 'La respuesta de IA no incluyó una estructura válida para todas las actividades.',
+    invalid_notebook_response: 'La respuesta de IA no conservó todos los puntos o las cifras de las notas.'
   };
   return `El acta se generó desde los registros, sin asistencia de IA. ${reasons[reason] || reasons.invalid_response} Puede revisar y ajustar el borrador.`;
 }

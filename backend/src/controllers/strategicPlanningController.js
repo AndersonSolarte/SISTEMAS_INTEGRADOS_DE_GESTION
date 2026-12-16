@@ -2620,8 +2620,9 @@ const generateMinuteSummary = wrap(async (req, res) => {
     const periods = await StrategicMonitoringPeriod.findAll({ where: { term_id: actionPlan.term_id } });
     const cut = periodForKind(periods, kind);
     if (!actionPlan.items?.length) throw Object.assign(new Error('El plan no tiene actividades para generar el seguimiento.'), { statusCode: 422 });
-    const result = await generateMonitoringMinute({ context: { action_plan: actionPlan.title || actionPlan.code, term: actionPlan.term?.year, responsible_area: actionPlan.organizationalUnit?.name }, items: actionPlan.items, period: cut, kind, periods });
-    await audit(req, 'minute_summary.generate', 'action_plan', actionPlan.id, null, { type: kind, monitoring_period_id: cut.id, activities_analyzed: result.activities_analyzed, model: result.model, writing_mode: result.writing_mode }, 'Resumen del seguimiento del Plan de Acción');
+    const notebook = await require('../services/actionPlanNotebookService').planNotebook({ id: actionPlan.id, user: req.user });
+    const result = await generateMonitoringMinute({ context: { action_plan: actionPlan.title || actionPlan.code, term: actionPlan.term?.year, responsible_area: actionPlan.organizationalUnit?.name }, items: actionPlan.items, period: cut, kind, periods, notebook });
+    await audit(req, 'minute_summary.generate', 'action_plan', actionPlan.id, null, { type: kind, monitoring_period_id: cut.id, activities_analyzed: result.activities_analyzed, model: result.model, writing_mode: result.writing_mode, conclusions_source: result.conclusions_source, notebook_revision: result.notebook_revision }, 'Resumen del seguimiento del Plan de Acción');
     return ok(res, result, 'Borrador generado desde el seguimiento seleccionado. Revise antes de guardar.');
   }
   const activities = (actionPlan.items || []).map((item) => ({

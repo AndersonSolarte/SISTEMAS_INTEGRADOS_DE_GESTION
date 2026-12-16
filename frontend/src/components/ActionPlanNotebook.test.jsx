@@ -1,0 +1,111 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ActionPlanNotebook from './ActionPlanNotebook';
+import service from '../services/strategicPlanningService';
+jest.mock('../services/strategicPlanningService', () => ({ getPlanNotebook: jest.fn(), savePlanNotebook: jest.fn() }));
+
+beforeEach(() => jest.clearAllMocks());
+test('opens only the requested plan, saves on closing and reloads the saved notes on reentry', async () => {
+  service.getPlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', text: '', revision: 0 });
+  service.savePlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', text: 'Acuerdo del plan A', revision: 1 });
+  const { rerender } = render(<ActionPlanNotebook key="A" planId="A" planCode="2026-A" planTitle="Plan A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  const editor = await screen.findByRole('textbox', { name: 'Anotaciones del seguimiento' });
+  fireEvent.change(editor, { target: { value: 'Acuerdo del plan A' } });
+  expect(editor).toHaveValue('• Acuerdo del plan A');
+  fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+  await waitFor(() => expect(service.savePlanNotebook).toHaveBeenCalledWith('A', { text: '• Acuerdo del plan A', revision: 0 }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  service.getPlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', text: 'Acuerdo del plan A', revision: 1 });
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  expect(await screen.findByDisplayValue('Acuerdo del plan A')).toBeVisible();
+  service.getPlanNotebook.mockResolvedValueOnce({ action_plan_id: 'B', text: 'Notas diferentes', revision: 2 });
+  rerender(<ActionPlanNotebook key="B" planId="B" planCode="2026-B" planTitle="Plan B" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  expect(await screen.findByDisplayValue('Notas diferentes')).toBeVisible();
+  expect(screen.queryByDisplayValue('Acuerdo del plan A')).not.toBeInTheDocument();
+});
+
+test('a concurrent edit preserves the local draft and prevents silent overwrite or closing', async () => {
+  service.getPlanNotebook.mockResolvedValue({ action_plan_id: 'A', text: 'Versión original', revision: 1 });
+  service.savePlanNotebook.mockRejectedValue({ response: { status: 409, data: { message: 'Otra persona actualizó estas notas.' } } });
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Anotaciones del seguimiento' }), { target: { value: 'Mi anotación pendiente' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+  expect(await screen.findByText('Otra persona actualizó estas notas.')).toBeVisible();
+  expect(screen.getByDisplayValue('Mi anotación pendiente')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Guardar notas' })).toBeDisabled();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+test('saves automatically after typing without closing the notebook', async () => {
+  service.getPlanNotebook.mockResolvedValue({ action_plan_id: 'A', text: '', revision: 0 });
+  service.savePlanNotebook.mockResolvedValue({ action_plan_id: 'A', revision: 1 });
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Anotaciones del seguimiento' }), { target: { value: 'Anotación automática' } });
+  await waitFor(() => expect(service.savePlanNotebook).toHaveBeenCalledWith('A', { text: '• Anotación automática', revision: 0 }), { timeout: 2000 });
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+test('ignores a late response from an earlier opening of the notebook', async () => {
+  let finishOldLoad;
+  service.getPlanNotebook.mockReturnValueOnce(new Promise(resolve => { finishOldLoad = resolve; }));
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar notas' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  service.getPlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', text: 'Versión reciente', revision: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  expect(await screen.findByDisplayValue('Versión reciente')).toBeVisible();
+  await act(async () => finishOldLoad({ action_plan_id: 'A', text: 'Versión antigua', revision: 1 }));
+  expect(screen.getByDisplayValue('Versión reciente')).toBeVisible();
+  expect(screen.queryByDisplayValue('Versión antigua')).not.toBeInTheDocument();
+});
+test('one editor combines previously saved content and preserves numbering without tabs', async () => {
+  service.getPlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', text: 'Primera nota\nSegunda nota', commitments: 'Compromiso guardado', conclusions: 'Conclusion guardada', revision: 2 });
+  service.savePlanNotebook.mockResolvedValueOnce({ action_plan_id: 'A', revision: 3 });
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  const editor = await screen.findByRole('textbox');
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  expect(editor).toHaveValue('Primera nota\nSegunda nota\n\nCompromiso guardado\n\nConclusion guardada');
+  editor.setSelectionRange(0, editor.value.length);
+  fireEvent.click(screen.getByRole('button', { name: 'Numerar Notas' }));
+  const formatted = '1. Primera nota\n2. Segunda nota\n\n3. Compromiso guardado\n\n4. Conclusion guardada';
+  expect(editor).toHaveValue(formatted);
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar notas' }));
+  await waitFor(() => expect(service.savePlanNotebook).toHaveBeenCalledWith('A', { text: formatted, revision: 2 }));
+});
+test('Enter continues numbering in the single notes block', async () => {
+  service.getPlanNotebook.mockResolvedValue({ action_plan_id: 'A', text: '1. Revisar.', revision: 1 });
+  service.savePlanNotebook.mockResolvedValue({ action_plan_id: 'A', revision: 2 });
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  const editor = await screen.findByRole('textbox');
+  editor.setSelectionRange(editor.value.length, editor.value.length);
+  fireEvent.keyDown(editor, { key: 'Enter', code: 'Enter' });
+  expect(editor).toHaveValue('1. Revisar.\n2. ');
+});
+test('clearing leaves saved content intact until explicitly saved; deletion confirms and saves every section empty', async () => {
+  service.getPlanNotebook.mockResolvedValue({ action_plan_id: 'A', text: 'Notas guardadas', commitments: 'Compromiso', conclusions: 'Conclusión', revision: 4 });
+  service.savePlanNotebook.mockResolvedValue({ action_plan_id: 'A', revision: 5 });
+  render(<ActionPlanNotebook planId="A" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  await screen.findByRole('textbox');
+  fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
+  await waitFor(() => screen.getAllByRole('textbox').forEach(field => expect(field).toHaveValue('')));
+  await act(async () => new Promise(resolve => setTimeout(resolve, 1000)));
+  expect(service.savePlanNotebook).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir notas de este plan' }));
+  expect(await screen.findByRole('textbox')).toHaveValue('Notas guardadas\n\nCompromiso\n\nConclusi\u00f3n');
+  fireEvent.click(screen.getByRole('button', { name: 'Eliminar notas guardadas' }));
+  expect(service.savePlanNotebook).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Eliminar notas', exact: true }));
+  await waitFor(() => expect(service.savePlanNotebook).toHaveBeenCalledWith('A', { text: '', revision: 4 }));
+  await waitFor(() => screen.getAllByRole('textbox').forEach(field => expect(field).toHaveValue('')));
+});
