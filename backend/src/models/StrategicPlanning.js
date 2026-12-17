@@ -177,6 +177,34 @@ const StrategicAnnualCarryForward = sequelize.define('StrategicAnnualCarryForwar
   { fields: ['source_plan_id', 'target_term_id'] }
 ]));
 
+const StrategicAnnualProjectionJob = sequelize.define('StrategicAnnualProjectionJob', {
+  id: uuidPk(),
+  strategic_plan_id: { type: DataTypes.UUID, allowNull: false },
+  source_term_id: { type: DataTypes.UUID, allowNull: false },
+  target_term_id: { type: DataTypes.UUID, allowNull: true },
+  source_year: { type: DataTypes.INTEGER, allowNull: false },
+  target_year: { type: DataTypes.INTEGER, allowNull: false },
+  source_plan_id: { type: DataTypes.UUID, allowNull: false },
+  source_plan_code: { type: DataTypes.STRING(80), allowNull: false },
+  source_item_id: { type: DataTypes.UUID, allowNull: false },
+  source_fingerprint: { type: DataTypes.STRING(64), allowNull: false },
+  snapshot: { type: DataTypes.JSONB, allowNull: false },
+  schema_fields: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  source_actor_id: userId(false),
+  target_plan_id: { type: DataTypes.UUID, allowNull: true },
+  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'queued' },
+  attempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  leased_until: { type: DataTypes.DATE, allowNull: true },
+  next_attempt_at: { type: DataTypes.DATE, allowNull: true },
+  last_error: { type: DataTypes.TEXT, allowNull: true },
+  resolved_at: { type: DataTypes.DATE, allowNull: true },
+  resolved_by: userId()
+}, commonOptions('pei_annual_projection_jobs', [
+  { unique: true, fields: ['source_item_id', 'target_year', 'source_fingerprint'] },
+  { fields: ['status', 'next_attempt_at'] },
+  { fields: ['strategic_plan_id', 'status'] }
+]));
+
 const StrategicActionItem = sequelize.define('StrategicActionItem', {
   id: uuidPk(),
   action_plan_id: { type: DataTypes.UUID, allowNull: false },
@@ -208,18 +236,28 @@ StrategicActionItem.create = (values, options = {}) => options.transaction
 StrategicActionItem.addHook('beforeValidate', 'officialActivityCode', (item, options) =>
   require('../services/actionItemCodingService').prepareItem(item, options));
 StrategicActionItem.addHook('afterSave', 'annualProjection', (item, options) => {
-  if (!item.deleted_at) require('../services/annualActionPlanRealtime').afterAnnualCommit(item.action_plan_id, options);
+  if (!item.deleted_at) return require('../services/annualActionPlanQueue').captureAnnualItem(item, options);
 });
-StrategicActionItem.addHook('afterBulkCreate', 'annualProjection', (items, options) => {
-  for (const id of new Set(items.filter(item => !item.deleted_at).map(item => item.action_plan_id))) {
-    require('../services/annualActionPlanRealtime').afterAnnualCommit(id, options);
+StrategicActionItem.addHook('afterBulkCreate', 'annualProjection', async (items, options) => {
+  for (const item of items.filter(item => !item.deleted_at)) {
+    await require('../services/annualActionPlanQueue').captureAnnualItem(item, options);
   }
 });
 StrategicActionPlan.addHook('afterSave', 'annualProjection', (plan, options) => {
   if (!plan.deleted_at && ['active', 'monitoring', 'closed'].includes(plan.status) && plan.changed('status')) {
-    require('../services/annualActionPlanRealtime').afterAnnualCommit(plan.id, options);
+    return require('../services/annualActionPlanQueue').captureAnnualPlan(plan.id, options);
   }
 });
+// Instance edits and bulk imports must commit their durable projection events
+// together with the activity, even at entry points without an explicit tx.
+const saveAnnualItem = StrategicActionItem.prototype.save;
+StrategicActionItem.prototype.save = function(options = {}) {
+  return options.transaction ? saveAnnualItem.call(this, options)
+    : sequelize.transaction(transaction => saveAnnualItem.call(this, { ...options, transaction }));
+};
+const bulkCreateAnnualItems = StrategicActionItem.bulkCreate.bind(StrategicActionItem);
+StrategicActionItem.bulkCreate = (values, options = {}) => options.transaction ? bulkCreateAnnualItems(values, options)
+  : sequelize.transaction(transaction => bulkCreateAnnualItems(values, { ...options, transaction }));
 
 const StrategicActionItemVersion = sequelize.define('StrategicActionItemVersion', {
   id: uuidPk(),
@@ -577,6 +615,7 @@ const StrategicOfficialWorkbookVersion = sequelize.define('StrategicOfficialWork
 }, commonOptions('pei_official_workbook_versions', [{ unique: true, fields: ['action_plan_id', 'version'] }]));
 
 const models = {
+  StrategicAnnualProjectionJob,
   StrategicAnnualCarryForward,
   StrategicOfficialWorkbookVersion,
   StrategicPlan,

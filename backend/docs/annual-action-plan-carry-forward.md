@@ -12,7 +12,9 @@ las demás vigencias. El PED debe tener configurada la vigencia destino, como lo
 hace la configuración habitual del PED. Los años inactivos, archivados o cerrados
 y los planes destino cerrados no se modifican.
 
-No se requiere ninguna acción del usuario. El primer ciclo también incorpora las
+No se requiere ninguna acción del usuario para iniciar el traslado. La revisión
+de incorporaciones a planes oficiales conserva sus permisos de aprobación.
+El primer ciclo también incorpora las
 actividades existentes del año actual que todavía falten en el siguiente.
 
 ## Protección de la información
@@ -53,15 +55,56 @@ actividades existentes del año actual que todavía falten en el siguiente.
 - Las altas y cambios solicitan la actualización del repositorio a través de la
   cola habitual de Drive. No se envían invitaciones ni se publican actas.
 
+## Cola persistente, cierre anual y revisión
+
+`pei_annual_projection_jobs` guarda, dentro de la misma transacción de la
+actividad, una instantánea de cada contenido distinto, sus campos configurados,
+PED y vigencias de origen y destino. También registra los planes sin actividades.
+Las versiones no se pierden por agrupar eventos rápidos, reiniciar el proceso o
+procesar después de medianoche del cambio de año. El ciclo periódico recupera
+tareas anteriores pendientes, sin depender del año que indique el reloj actual.
+Los trabajos con una ejecución interrumpida recuperan su turno al vencer la
+reserva de dos minutos. Cada traslado conserva su recibo para evitar duplicados
+si el proceso se interrumpe después de insertar y antes de confirmar el trabajo.
+
+Las instantáneas utilizan los campos del origen y del destino, incluidos los
+alias de esquemas históricos. La activación de esta cola respeta los recibos de
+la versión anterior y no vuelve a incorporar actividades ya trasladadas.
+
+Cuando el destino sigue en convocatoria, formulación o ajustes, se agrega una
+fila independiente automáticamente. Si pasó a revisión, aprobación o ejecución,
+la incorporación queda en `pending_review`: todavía no se inserta en el plan.
+Administración puede consultarla y solo Planeación y Efectividad puede aprobarla
+o descartarla. La aprobación inserta la fila en la misma transacción que resuelve
+la tarea; en ejecución se mantiene además la revisión habitual del líder, sin
+copiar sus seguimientos anteriores. Una doble aprobación se rechaza con 409.
+Descartar no borra actividades y no vuelve a proponer la misma versión.
+
+Las revisiones trasladadas pueden compartir nombre y tener metas o indicadores
+distintos. El editor comprueba su parentesco mediante los recibos persistidos,
+sin confiar en banderas enviadas por el navegador, y permite editarlas. Sigue
+rechazando un registro de formulación completamente idéntico y las actividades
+manuales duplicadas que no pertenecen a esa familia.
+
+En Planes de Acción, el panel «Traslados entre vigencias» muestra colas, reintentos
+y revisiones pendientes únicamente a Administración y Planeación y Efectividad.
+Incluye la vista previa con las fechas del año destino y el motivo de pendientes
+de configuración. No expone consultas ni errores internos de base de datos.
+Consulta y revisión se ofrecen en `/annual-projections` y
+`/annual-projections/:id/review`, con validación de roles en el backend.
+
 ## Operación y diagnóstico
 
 `SIAC_ANNUAL_CARRY_FORWARD_ENABLED=false` permite detener el trabajador sin borrar
-datos. El valor por defecto es habilitado. El intervalo se ajusta con
+datos. Durante esa pausa se siguen guardando las instantáneas de las actividades
+en la cola; al reactivar se procesan sin perder versiones intermedias. El valor
+por defecto es habilitado. El intervalo se ajusta con
 `SIAC_ANNUAL_CARRY_FORWARD_INTERVAL_MS` (mínimo 10 segundos, predeterminado 30000).
 
-Los errores se registran con el prefijo `[Annual action plans]` y el identificador
-del plan. Un líder inactivo, una dependencia sin código oficial o varios planes
-activos en un mismo destino dejan el caso pendiente sin sobrescribir registros.
+Los errores se registran con el prefijo `[Annual action plans]` o `[Annual queue]`.
+Un líder inactivo, una dependencia deshabilitada o varios planes activos en un
+mismo destino dejan el caso pendiente sin sobrescribir registros. Los reintentos
+usan espera progresiva, hasta una hora, y no se descartan por agotar intentos.
 
 `reconcileAnnualActionPlans({ dryRun: true })` proporciona conteos de diagnóstico
 sin insertar planes, actividades, responsabilidades, auditorías ni recibos.
@@ -83,7 +126,7 @@ node --test --experimental-test-isolation=none src/services/annualActionPlanServ
 ```
 
 La prueba utiliza identificadores aislados y revierte sus datos al finalizar.
-Solo sincroniza la tabla nueva en la base local. No conecta a producción ni llama
+Solo sincroniza las tablas nuevas en la base local. No conecta a producción ni llama
 a Drive. La activación en producción ocurre al desplegar manualmente el backend;
 debe realizarse el respaldo habitual antes del despliegue.
 
@@ -103,8 +146,10 @@ Las valoraciones de 2027 quedan exclusivamente en 2027. Repetir el ciclo no
 crea duplicados y no adelanta la proyección a 2029. Todo el escenario se revierte
 al terminar; no se ejecuta en producción.
 
-- 25 pruebas seleccionadas correctas: proyección anual, códigos, independencia
-  del seguimiento, reintentos de Drive y firmas.
+- Pruebas seleccionadas de proyección anual, seis versiones consecutivas,
+  recuperación tras medianoche, compatibilidad con recibos previos, revisión de
+  planes oficiales, duplicados por familia, permisos, reintentos, códigos,
+  independencia del seguimiento y el panel de revisión.
 - Compilación de producción del frontend y verificación de archivos públicos
   completadas correctamente.
 - Comprobación HTTP local autenticada de bootstrap, listado de PED, listado de

@@ -12,6 +12,7 @@ test('annual projection preserves existing next-year work, separates execution, 
       StrategicActionItem: Item, StrategicMonitoringResult: Monitoring, StrategicAnnualCarryForward: Receipt,
       StrategicMonitoringPeriod: Period, User } = models;
     await Receipt.sync(); // Only the new table; no alteration of existing annual data.
+    await models.StrategicAnnualProjectionJob.sync();
     const transaction = await sequelize.transaction();
     const suffix = randomUUID().slice(0, 8);
     const jobs = [];
@@ -115,10 +116,12 @@ test('annual projection preserves existing next-year work, separates execution, 
       await reviewedSource.update({ target: 'Nueva propuesta desde origen' }, { transaction });
       report = await service.syncPlan(source.id, { year: 2026 });
       assert.equal(report.updatedItems, 0);
-      assert.equal(report.createdItems, 1);
+      assert.equal(report.createdItems, 0);
+      assert.equal(report.requiresReview, true);
       await reviewedCopy.reload({ transaction });
       assert.equal(reviewedCopy.target, '100%');
       await target.update({ status: 'convocation' }, { transaction });
+      assert.equal((await service.syncPlan(source.id, { year: 2026 })).createdItems, 1);
       await target.reload({ transaction });
       assert.equal(target.status, 'convocation');
       assert.equal(target.metadata.custom_setting, 'keep');
@@ -229,10 +232,14 @@ test('annual projection preserves existing next-year work, separates execution, 
         entity_id: terms[1].id, status: 'queued' }, transaction }), 1);
       await t.test('preserves 65 projected plans against 60 current plans and projects all 65 when they execute in 2027', () =>
         require('./annualActionPlanCohortChecks')({ models, sequelize, transaction, userId: user.id, suffix }));
+      await t.test('durable versions survive midnight, require review in official plans and expose retry status safely', () =>
+        require('./annualProjectionQueueChecks')({ models, sequelize, transaction, userId: user.id, suffix,
+          makeService: () => createAnnualActionPlanService({ models, sequelize: facade, captureSchema: async () => schema }) }));
     } finally {
       await transaction.rollback();
       assert.equal(await Ped.count({ where: { code: `ANNUAL-TEST-${suffix}` } }), 0);
       assert.equal(await Ped.count({ where: { code: `COHORT-${suffix}` } }), 0);
+      assert.equal(await Ped.count({ where: { code: `QUEUE-${suffix}` } }), 0);
       await sequelize.close();
     }
   });

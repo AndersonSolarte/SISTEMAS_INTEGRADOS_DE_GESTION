@@ -187,16 +187,21 @@ const prepareActionItemValues = async ({ req, actionPlan, payload, item = null, 
       deleted_at: null,
       ...(item ? { id: { [Op.ne]: item.id } } : {})
     },
-    attributes: ['id', 'code', 'activity', 'custom_values'],
+    attributes: ['id', 'code', 'activity', 'custom_values', 'indicator', 'indicator_type', 'target', 'starts_on', 'ends_on',
+      'strategic_element_id', 'responsible_catalog_item_id', 'co_responsibles'],
     transaction
   });
 
-  const duplicate = siblingItems.find((sib) => {
+  const duplicates = siblingItems.filter((sib) => {
     const sibAct = sib.activity || sib.custom_values?.activity || sib.custom_values?.actividad || '';
     return normText(sibAct) === candidateNorm;
   });
 
-  if (duplicate) {
+  const duplicate = duplicates[0];
+  const annualEdit = duplicate && item?.id && await require('./annualActionPlanDuplicatePolicy').canEditAnnualRevision({
+    item, candidates: duplicates, values, plan: actionPlan, Receipt: require('../models').StrategicAnnualCarryForward, transaction
+  });
+  if (duplicate && !annualEdit) {
     const err = new Error(`No es posible registrar actividades duplicadas. Ya existe la actividad "${duplicate.activity || values.activity}" (${duplicate.code}) en este Plan de Acción.`);
     err.statusCode = 400;
     throw err;

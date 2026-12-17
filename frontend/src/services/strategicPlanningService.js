@@ -20,6 +20,8 @@ const withStatsSync = (promise) => promise.then((result) => {
 
 const strategicPlanningService = {
   bootstrap: () => api.get(`${root}/bootstrap`).then(data),
+  annualProjections: strategicPlanId => api.get(`${root}/annual-projections`, { params: { strategicPlanId } }).then(data),
+  reviewAnnualProjection: (id, decision) => api.post(`${root}/annual-projections/${id}/review`, { decision }).then(data),
   listPlans: () => api.get(`${root}/plans`).then(data),
   createPlan: (payload) => withStatsSync(api.post(`${root}/plans`, payload).then(data)),
   updatePlan: (id, payload) => withStatsSync(api.patch(`${root}/plans/${id}`, payload).then(data)),

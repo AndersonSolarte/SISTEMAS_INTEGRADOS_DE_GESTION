@@ -1,4 +1,5 @@
 import ActionPlanLeaderSelect from '../components/ActionPlanLeaderSelect';
+import AnnualProjectionStatus from '../components/AnnualProjectionStatus';
 import PendingActivityChangesBadge from '../components/PendingActivityChangesBadge';
 import useLiveActionPlanList from '../hooks/useLiveActionPlanList';
 import { useAuth } from '../context/AuthContext';
@@ -2900,6 +2901,7 @@ export default function StrategicPlanningPlatform({ onBack }) {
         })()}
 
         {/* PASO 5: FORMULACIÓN Y GESTIÓN POR DEPENDENCIAS */}
+        <AnnualProjectionStatus pedId={plan?.id} role={user?.role} onResolved={() => load({ silent: true })} />
         {selectedActionTerm && (() => {
           const hasPlans = selectedYearPlans.length > 0;
           if (!hasPlans) {
