@@ -6,6 +6,7 @@ import { minuteDriveSynchronized } from '../utils/minuteDriveStatus';
 import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
+import ActivityTableViewport from '../components/ActivityTableViewport';
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
 import { actionPlanSigningMeeting } from '../utils/actionPlanSigningMeeting';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
@@ -4413,7 +4414,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                       </Typography>
                     </Box>
                   )}
-                  <TableContainer sx={activityTableContainerSx}>
+                  <ActivityTableViewport sx={activityTableContainerSx}>
                     <Table stickyHeader size="small" sx={{ ...compactActivityTableSx, width: activityTableExpanded ? Math.round(activityTableWidth * 1.2) : activityTableWidth, minWidth: '100%', tableLayout: 'fixed' }}>
                       <colgroup>
                         <col style={{ width: 160 }} />
@@ -4701,7 +4702,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                         )}
                       </TableBody>
                     </Table>
-                  </TableContainer>
+                  </ActivityTableViewport>
 
                 </Paper>
               </>
