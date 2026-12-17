@@ -58,6 +58,21 @@ module.exports = async function verifyAnnualQueue({ models, sequelize, transacti
   assert.deepEqual(copies.map(row => row.target).sort(), ['10', '20', '30']);
   assert.equal(await Plan.count({ where: { term_id: terms[2].id }, transaction }), 0);
   const first = copies.find(row => row.target === '10');
+  const badges = require('./annualOriginBadgeService').createAnnualOriginBadgeService({ Receipt,
+    Review: models.StrategicAnnualOriginReview, Plan, Term, Version: models.StrategicActionItemVersion });
+  const badgePlan = { id: target.id, items: copies };
+  await badges.attach(badgePlan, { transaction });
+  assert.equal(first.getDataValue('annual_origin_badge').source_year, 2026);
+  await first.update({ custom_values: { ...first.custom_values,
+    monitoring_indicators: { S1: { principal: 50 } }, official_observations: { S1: 'Solo seguimiento' } } }, { transaction });
+  await badges.attach(badgePlan, { transaction });
+  assert.equal(first.getDataValue('annual_origin_badge').source_year, 2026);
+  await first.update({ target: '11' }, { transaction });
+  await badges.attach(badgePlan, { transaction });
+  assert.equal(first.getDataValue('annual_origin_badge'), null);
+  await first.update({ target: '10' }, { transaction });
+  await badges.attach(badgePlan, { transaction });
+  assert.equal(first.getDataValue('annual_origin_badge'), null);
   const siblings = copies.filter(row => row.id !== first.id);
   assert.equal(await canEditAnnualRevision({ item: first, candidates: siblings, values: { ...first.toJSON(), target: '11' },
     plan: target, Receipt, transaction }), true);

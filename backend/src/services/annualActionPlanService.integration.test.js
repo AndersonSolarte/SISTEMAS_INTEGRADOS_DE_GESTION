@@ -13,6 +13,7 @@ test('annual projection preserves existing next-year work, separates execution, 
       StrategicMonitoringPeriod: Period, User } = models;
     await Receipt.sync(); // Only the new table; no alteration of existing annual data.
     await models.StrategicAnnualProjectionJob.sync();
+    await models.StrategicAnnualOriginReview.sync();
     const transaction = await sequelize.transaction();
     const suffix = randomUUID().slice(0, 8);
     const jobs = [];

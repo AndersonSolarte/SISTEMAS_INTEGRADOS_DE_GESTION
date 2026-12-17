@@ -7,6 +7,7 @@ import ActionPlanChatButton from '../components/ActionPlanChatButton';
 import ActivityBankAutocomplete from '../components/ActivityBankAutocomplete';
 import useActivityTableSelection, { compactActivityTableSx, activityTableContainerSx } from '../utils/useActivityTableSelection';
 import ActivityTableViewport from '../components/ActivityTableViewport';
+import AnnualOriginBadge from '../components/AnnualOriginBadge';
 import { actionPlanMinuteAiNotice } from '../utils/actionPlanMinuteAiNotice';
 import { actionPlanSigningMeeting } from '../utils/actionPlanSigningMeeting';
 import { actionPlanMinuteRepositoryType, actionPlanMinuteRepositoryLabel } from '../utils/actionPlanMinuteKind';
@@ -4478,6 +4479,8 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                         position: 'sticky', left: 0, zIndex: 2, width: 160
                                       }}
                                     >
+                                      <Stack spacing={0.4} alignItems="center">
+                                      <AnnualOriginBadge item={row} />
                                       <Stack direction="row" spacing={0.7} alignItems="center" justifyContent="center">
                                         <Chip
                                           size="small"
@@ -4497,6 +4500,7 @@ export default function StrategicActionPlanEditor({ open, planId, platformPlan, 
                                             <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#ea580c', flexShrink: 0, boxShadow: '0 0 0 2px #ffedd5' }} />
                                           </Tooltip>
                                         )}
+                                      </Stack>
                                       </Stack>
                                     </TableCell>
                                   )}

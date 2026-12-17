@@ -86,6 +86,16 @@ sin confiar en banderas enviadas por el navegador, y permite editarlas. Sigue
 rechazando un registro de formulación completamente idéntico y las actividades
 manuales duplicadas que no pertenecen a esa familia.
 
+La tabla de actividades registradas muestra una etiqueta temporal «Proviene de
+2026» (o el año correspondiente) sobre el código de las copias automáticas que
+aún no fueron modificadas en destino. Se calcula desde los recibos de traslado,
+incluidas las copias anteriores a la incorporación de esta etiqueta; no se aplica
+a coincidencias preexistentes que nunca se copiaron. Una edición de formulación
+registra su revisión en `pei_annual_origin_reviews`, dentro de la misma transacción
+de la actividad. Al retirar la etiqueta se conserva el historial de procedencia.
+Abrir el editor, registrar avances u observaciones y las migraciones técnicas de
+códigos no retiran la marca. Una edición revertida por error de guardado tampoco.
+
 En Planes de Acción, el panel «Traslados entre vigencias» muestra colas, reintentos
 y revisiones pendientes únicamente a Administración y Planeación y Efectividad.
 Incluye la vista previa con las fechas del año destino y el motivo de pendientes

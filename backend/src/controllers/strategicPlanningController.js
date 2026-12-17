@@ -1014,7 +1014,7 @@ const getActionPlan = wrap(async (req, res) => {
   actionPlan.setDataValue('official_workbook_versions', await require('../models').StrategicOfficialWorkbookVersion.findAll({
     where: { action_plan_id: actionPlan.id }, attributes: ['id', 'version', 'file_name', 'drive_file_id', 'synced_at', 'created_at', 'adopted_legacy'], order: [['version', 'DESC']]
   }));
-
+  await require('../services/annualOriginBadgeService').attachAnnualOriginBadges(actionPlan);
   ok(res, actionPlan);
 });
 

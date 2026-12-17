@@ -227,6 +227,12 @@ const StrategicActionItem = sequelize.define('StrategicActionItem', {
   deleted_at: { type: DataTypes.DATE, allowNull: true }
 }, commonOptions('pei_action_items', [{ unique: true, fields: ['action_plan_id', 'code'] }, { fields: ['strategic_element_id'] }]));
 
+const StrategicAnnualOriginReview = sequelize.define('StrategicAnnualOriginReview', {
+  target_item_id: { type: DataTypes.UUID, primaryKey: true },
+  reviewed_at: { type: DataTypes.DATE, allowNull: false },
+  reviewed_by: userId()
+}, commonOptions('pei_annual_origin_reviews'));
+
 // All entry points (forms, imports, copies and improvement links) share the same
 // allocator. The parent plan row stays locked until the insert is committed.
 const createActionItem = StrategicActionItem.create.bind(StrategicActionItem);
@@ -235,6 +241,8 @@ StrategicActionItem.create = (values, options = {}) => options.transaction
   : sequelize.transaction((transaction) => createActionItem(values, { ...options, transaction }));
 StrategicActionItem.addHook('beforeValidate', 'officialActivityCode', (item, options) =>
   require('../services/actionItemCodingService').prepareItem(item, options));
+StrategicActionItem.addHook('beforeUpdate', 'annualOriginReviewed', (item, options) =>
+  require('../services/annualOriginBadgeService').recordAnnualOriginEdit(item, options));
 StrategicActionItem.addHook('afterSave', 'annualProjection', (item, options) => {
   if (!item.deleted_at) return require('../services/annualActionPlanQueue').captureAnnualItem(item, options);
 });
@@ -615,6 +623,7 @@ const StrategicOfficialWorkbookVersion = sequelize.define('StrategicOfficialWork
 }, commonOptions('pei_official_workbook_versions', [{ unique: true, fields: ['action_plan_id', 'version'] }]));
 
 const models = {
+  StrategicAnnualOriginReview,
   StrategicAnnualProjectionJob,
   StrategicAnnualCarryForward,
   StrategicOfficialWorkbookVersion,
