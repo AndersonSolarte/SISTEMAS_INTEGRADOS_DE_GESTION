@@ -140,7 +140,7 @@ function createAnnualActionPlanService({ models, sequelize, captureSchema, enque
           report.createdItems++;
           if (!dryRun) {
             result = await Item.create({ ...incoming, action_plan_id: target.id, code: `ACT-${item.id}`,
-              current_progress: null, status: 'active', version: 1, created_by: actor, updated_by: actor }, { transaction });
+              current_progress: null, status: 'active', version: 1, created_by: actor, updated_by: actor }, { transaction, annualCarryForward: true });
             automatic = true;
             targetItems.push(result);
             await recordAudit(actor, 'annual.item.create', 'action_item', result.id, null, result.toJSON(), transaction);

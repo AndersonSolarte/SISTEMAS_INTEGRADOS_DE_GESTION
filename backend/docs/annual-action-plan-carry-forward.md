@@ -23,6 +23,10 @@ actividades existentes del año actual que todavía falten en el siguiente.
   códigos internos no se utilizan como identidad entre años; los indicadores se
   comparan sin su prefijo anual y los códigos de las copias se asignan mediante
   el generador institucional del destino.
+- Las dependencias históricas con código descriptivo `DEP-…`, sin un `Rxx`
+  configurado, también se proyectan. Solo para la copia anual, se genera un
+  código `año-DEP-…-consecutivo`, sin inventar códigos oficiales ni renumerar el
+  origen. Las dependencias con `Rxx` conservan su formato institucional.
 - Las fechas estructuradas se desplazan un año, conservando los intervalos que
   cruzan entre años; el 29 de febrero se
   ajusta al 28 cuando corresponde. Los años escritos dentro de textos libres

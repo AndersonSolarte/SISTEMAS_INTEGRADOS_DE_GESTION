@@ -37,7 +37,7 @@ const codedValues = (values, code, { preserveWhitespace = false } = {}) => {
   return { code, ...(indicator !== undefined ? { indicator } : {}), custom_values: custom };
 };
 
-const planPrefix = async (planId, transaction, values = {}) => {
+const planPrefix = async (planId, transaction, values = {}, { allowDescriptive = false } = {}) => {
   const { StrategicActionPlan, StrategicTerm, StrategicCatalogItem } = require('../models');
   const plan = await StrategicActionPlan.findByPk(planId, {
     transaction, ...(transaction ? { lock: transaction.LOCK.UPDATE } : {})
@@ -50,6 +50,11 @@ const planPrefix = async (planId, transaction, values = {}) => {
     || plain(plan.metadata?.legacy_dependency_scope).match(/:(R\d+)$/i)?.[1]
     || plain(values.custom_values?.responsible).match(/^(R\d+)(?:$|[\s_-])/i)?.[1]
     || plain(unit?.metadata?.legacy_dependency_code).match(/^(R\d+)$/i)?.[1];
+  if (term?.year && !unitCode && allowDescriptive && unit?.code) {
+    const descriptive = plain(unit.code).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 42);
+    if (descriptive) return `${term.year}-${descriptive}`;
+  }
   if (!term?.year || !unitCode) throw Object.assign(new Error(`Configure el código oficial Rxx de la dependencia del plan ${plan.code}.`), { statusCode: 422 });
   return `${term.year}-${unitCode.toUpperCase()}`;
 };
@@ -59,6 +64,10 @@ const nextCode = (prefix, rows) => {
   for (const row of rows) {
     const match = plain(row.code).match(ACTIVITY_CODE);
     if (match && `${match[1]}-${match[2]}` === prefix) maximum = Math.max(maximum, Number(match[3]));
+    else if (plain(row.code).startsWith(`${prefix}-`)) {
+      const suffix = plain(row.code).slice(prefix.length + 1);
+      if (/^\d{3,}$/.test(suffix)) maximum = Math.max(maximum, Number(suffix));
+    }
   }
   return `${prefix}-${String(maximum + 1).padStart(3, '0')}`;
 };
@@ -73,7 +82,7 @@ const prepareItem = async (item, options) => {
   if (item.isNewRecord || item.changed('action_plan_id')) {
     if (!item._allocatedOfficialCode || item._allocatedOfficialPlanId !== item.action_plan_id) {
       if (!options.transaction) throw new Error('La asignación de códigos requiere una transacción.');
-      const prefix = await planPrefix(item.action_plan_id, options.transaction, item);
+      const prefix = await planPrefix(item.action_plan_id, options.transaction, item, { allowDescriptive: options.annualCarryForward === true });
       const rows = await require('../models').StrategicActionItem.findAll({
         where: { action_plan_id: item.action_plan_id }, attributes: ['code'], transaction: options.transaction
       });
@@ -82,7 +91,14 @@ const prepareItem = async (item, options) => {
       item._allocatedOfficialPlanId = item.action_plan_id;
     } else code = item._allocatedOfficialCode;
   } else if (previousValid && !options.officialCodeMigration) code = previousCode;
-  if (!ACTIVITY_CODE.test(plain(code))) return;
+  if (!ACTIVITY_CODE.test(plain(code))) {
+    if (options.annualCarryForward === true && item._allocatedOfficialCode) {
+      item.set('code', code);
+      item.set('custom_values', { ...(item.custom_values || {}), application_created: true });
+      if (options.fields) options.fields = [...new Set([...options.fields, 'code', 'custom_values'])];
+    }
+    return;
+  }
   const values = codedValues(item, code, { preserveWhitespace: !item.isNewRecord });
   if ((item.isNewRecord && !item.custom_values?.legacy_plan_accion_id) || /^ACT-/i.test(previousCode || '')) {
     values.custom_values.application_created = true;

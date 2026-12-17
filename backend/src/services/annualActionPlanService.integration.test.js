@@ -190,6 +190,27 @@ test('annual projection preserves existing next-year work, separates execution, 
       await target.reload({ transaction });
       assert.equal(target.deleted_at, null);
 
+      // Older manually configured dependencies may have DEP-name rather than
+      // Rxx identities. They must still receive an independent annual plan.
+      const descriptiveUnit = await Unit.create({ strategic_plan_id: ped.id, catalog_type: 'organizational_unit',
+        code: 'DEP-PROCESOS-INFORMACION', name: 'Dependencia descriptiva' }, { transaction });
+      const descriptiveSource = await createPlan(terms[0], { catalog_item_id: descriptiveUnit.id, code: `${suffix}-descriptive` });
+      await Item.bulkCreate([1, 2].map(number => ({ action_plan_id: descriptiveSource.id, code: `ACT-00${number}`,
+        activity: `Actividad descriptiva ${number}`, indicator: 'Informe anual', target: '100%',
+        starts_on: '2026-01-01', ends_on: '2026-12-31', created_by: user.id })), { transaction });
+      report = await service.syncPlan(descriptiveSource.id, { year: 2026 });
+      assert.equal(report.createdPlans, 1);
+      assert.equal(report.createdItems, 2);
+      const descriptiveTarget = await Plan.findOne({ where: { term_id: terms[1].id, catalog_item_id: descriptiveUnit.id }, transaction });
+      const descriptiveCopies = await Item.findAll({ where: { action_plan_id: descriptiveTarget.id }, transaction });
+      assert.equal(new Set(descriptiveCopies.map(item => item.code)).size, 2);
+      for (const item of descriptiveCopies) {
+        assert.match(item.code, /^2027-DEP-PROCESOS-INFORMACION-00[12]$/);
+        assert.equal(item.indicator, 'Informe anual');
+        assert.equal(item.current_progress, null);
+      }
+      assert.equal((await service.syncPlan(descriptiveSource.id, { year: 2026 })).createdItems, 0);
+
       // The final PED year, an inactive PED and a closed destination are inert.
       const final = await createPlan(terms[3]);
       assert.equal((await service.syncPlan(final.id, { year: 2029 })).createdPlans, 0);
