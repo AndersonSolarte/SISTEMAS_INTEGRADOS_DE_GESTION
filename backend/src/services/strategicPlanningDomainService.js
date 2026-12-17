@@ -341,7 +341,7 @@ const upsertMonitoring = async ({ req, actionItem, periodId, period = null, payl
   return saved;
 };
 
-const findActionPlans = async ({ year, termId, status, catalogItemId, includeItems = false, reconcileLegacy = false } = {}) => {
+const findActionPlans = async ({ year, termId, status, catalogItemId, includeItems = false, reconcileLegacy = false, summary = false } = {}) => {
   if (reconcileLegacy) {
     await reconcileLegacyActionPlans();
   }
@@ -364,6 +364,11 @@ const findActionPlans = async ({ year, termId, status, catalogItemId, includeIte
 
   return StrategicActionPlan.findAll({
     where,
+    // Cards and polling do not need hundreds of duplicated capture schemas.
+    // Project JSONB in SQL so neither Node nor the browser loads that payload.
+    ...(summary ? { attributes: { exclude: ['metadata'], include: [
+      [sequelize.literal('"StrategicActionPlan"."metadata" - \'form_schema\''), 'metadata']
+    ] } } : {}),
     include: includes,
     order: [['created_at', 'DESC']]
   });

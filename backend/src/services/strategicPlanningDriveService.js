@@ -536,23 +536,25 @@ const requestMinuteDriveSync = async (minuteId, createdBy = null) => {
 // Consolida varios cambios cercanos del mismo año en una sola sincronización.
 // Si ya hay un trabajo procesándose, conserva además uno pendiente para no perder
 // los cambios que hayan ocurrido mientras Drive estaba siendo actualizado.
-const enqueueActionRepositorySync = async ({ termId, reason = 'data_changed', createdBy = null }) => {
+const enqueueActionRepositorySync = async ({ termId, reason = 'data_changed', createdBy = null, transaction = null }) => {
   if (!termId) return null;
+  const options = transaction ? { transaction } : {};
   const queued = await StrategicSyncJob.findOne({
     where: { entity_type: 'action_repository_term', entity_id: termId, operation: 'refresh', status: 'queued' },
-    order: [['created_at', 'DESC']]
+    order: [['created_at', 'DESC']], ...options,
+    ...(transaction ? { lock: transaction.LOCK.UPDATE } : {})
   });
   const nextAttemptAt = new Date(Date.now() + Number(process.env.SIAC_ACTION_REPOSITORY_DEBOUNCE_MS || 8000));
   if (queued) {
     const reasons = Array.from(new Set([...(queued.payload?.reasons || []), reason])).slice(-20);
-    await queued.update({ payload: { ...(queued.payload || {}), reasons, last_change_at: new Date().toISOString() }, next_attempt_at: nextAttemptAt });
+    await queued.update({ payload: { ...(queued.payload || {}), reasons, last_change_at: new Date().toISOString() }, next_attempt_at: nextAttemptAt }, options);
     return queued;
   }
   return StrategicSyncJob.create({
     entity_type: 'action_repository_term', entity_id: termId, operation: 'refresh', status: 'queued',
     next_attempt_at: nextAttemptAt,
     payload: { reasons: [reason], last_change_at: new Date().toISOString() }, created_by: createdBy
-  });
+  }, options);
 };
 
 const activeMinuteJobs = new Set();

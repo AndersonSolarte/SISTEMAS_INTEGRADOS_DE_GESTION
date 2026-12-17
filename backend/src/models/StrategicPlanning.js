@@ -159,6 +159,24 @@ const StrategicActionPlanNotebook = sequelize.define('StrategicActionPlanNoteboo
   updated_by: userId(false)
 }, commonOptions('pei_action_plan_notebooks'));
 
+// A durable receipt survives soft deletions in either annual plan. It also
+// distinguishes an automatic copy from pre-existing, manually projected work.
+const StrategicAnnualCarryForward = sequelize.define('StrategicAnnualCarryForward', {
+  id: uuidPk(),
+  source_plan_id: { type: DataTypes.UUID, allowNull: false },
+  source_item_id: { type: DataTypes.UUID, allowNull: false },
+  target_term_id: { type: DataTypes.UUID, allowNull: false },
+  target_plan_id: { type: DataTypes.UUID, allowNull: false },
+  target_item_id: { type: DataTypes.UUID, allowNull: true },
+  source_fingerprint: { type: DataTypes.STRING(64), allowNull: false },
+  target_fingerprint: { type: DataTypes.STRING(64), allowNull: true },
+  operation: { type: DataTypes.STRING(24), allowNull: false },
+  automatic_copy: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
+}, commonOptions('pei_annual_carry_forward', [
+  { unique: true, fields: ['source_item_id', 'target_term_id', 'source_fingerprint'] },
+  { fields: ['source_plan_id', 'target_term_id'] }
+]));
+
 const StrategicActionItem = sequelize.define('StrategicActionItem', {
   id: uuidPk(),
   action_plan_id: { type: DataTypes.UUID, allowNull: false },
@@ -546,6 +564,7 @@ const StrategicOfficialWorkbookVersion = sequelize.define('StrategicOfficialWork
 }, commonOptions('pei_official_workbook_versions', [{ unique: true, fields: ['action_plan_id', 'version'] }]));
 
 const models = {
+  StrategicAnnualCarryForward,
   StrategicOfficialWorkbookVersion,
   StrategicPlan,
   StrategicLevel,

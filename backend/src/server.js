@@ -323,6 +323,7 @@ testConnection()
       await ensureStrategicPlanningDefaults();
       const { startStrategicPlanningSyncWorker } = require('./services/strategicPlanningDriveService');
       startStrategicPlanningSyncWorker();
+      require('./services/annualActionPlanService').startAnnualActionPlanWorker();
       console.log('[planeacion-estrategica] Nueva plataforma parametrizable lista.');
     } catch (e) {
       console.warn('[planeacion-estrategica] No se pudo inicializar la nueva plataforma:', e?.message);
