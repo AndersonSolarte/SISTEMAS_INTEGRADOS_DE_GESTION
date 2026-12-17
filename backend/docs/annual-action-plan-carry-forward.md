@@ -93,6 +93,15 @@ trabajador, y rechaza conexiones a bases fuera de loopback.
 
 ## Validación de entrega
 
+La prueba transaccional incluye un escenario de 60 planes en 2026 y 65 planes
+preexistentes en 2027. Comprueba que los 65 permanecen intactos, incluidos los
+cinco sin equivalente en 2026. Simula la medianoche de Colombia al iniciar 2027:
+no aprueba los planes en convocatoria; cuando los 65 pasan a ejecución mediante
+su flujo normal, se generan 65 planes en 2028 con sus 66 actividades de prueba.
+Las valoraciones de 2027 quedan exclusivamente en 2027. Repetir el ciclo no
+crea duplicados y no adelanta la proyección a 2029. Todo el escenario se revierte
+al terminar; no se ejecuta en producción.
+
 - 25 pruebas seleccionadas correctas: proyección anual, códigos, independencia
   del seguimiento, reintentos de Drive y firmas.
 - Compilación de producción del frontend y verificación de archivos públicos

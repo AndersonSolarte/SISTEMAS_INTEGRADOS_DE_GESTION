@@ -6,7 +6,7 @@ const models = require('../models');
 const { createAnnualActionPlanService } = require('./annualActionPlanService');
 
 test('annual projection preserves existing next-year work, separates execution, versions updates, honors deletions and stays in its PED',
-  { skip: process.env.SIAC_TEST_LOCAL_ANNUAL !== 'true' }, async () => {
+  { skip: process.env.SIAC_TEST_LOCAL_ANNUAL !== 'true' }, async t => {
     assert.ok(['localhost', '127.0.0.1', '::1'].includes(process.env.DB_HOST), 'Integration test requires a loopback database');
     const { StrategicPlan: Ped, StrategicTerm: Term, StrategicCatalogItem: Unit, StrategicActionPlan: Plan,
       StrategicActionItem: Item, StrategicMonitoringResult: Monitoring, StrategicAnnualCarryForward: Receipt,
@@ -222,9 +222,12 @@ test('annual projection preserves existing next-year work, separates execution, 
       assert.ok(jobs.length > 0);
       assert.equal(await models.StrategicSyncJob.count({ where: { entity_type: 'action_repository_term',
         entity_id: terms[1].id, status: 'queued' }, transaction }), 1);
+      await t.test('preserves 65 projected plans against 60 current plans and projects all 65 when they execute in 2027', () =>
+        require('./annualActionPlanCohortChecks')({ models, sequelize, transaction, userId: user.id, suffix }));
     } finally {
       await transaction.rollback();
       assert.equal(await Ped.count({ where: { code: `ANNUAL-TEST-${suffix}` } }), 0);
+      assert.equal(await Ped.count({ where: { code: `COHORT-${suffix}` } }), 0);
       await sequelize.close();
     }
   });
