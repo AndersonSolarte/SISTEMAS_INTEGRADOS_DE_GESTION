@@ -207,6 +207,19 @@ StrategicActionItem.create = (values, options = {}) => options.transaction
   : sequelize.transaction((transaction) => createActionItem(values, { ...options, transaction }));
 StrategicActionItem.addHook('beforeValidate', 'officialActivityCode', (item, options) =>
   require('../services/actionItemCodingService').prepareItem(item, options));
+StrategicActionItem.addHook('afterSave', 'annualProjection', (item, options) => {
+  if (!item.deleted_at) require('../services/annualActionPlanRealtime').afterAnnualCommit(item.action_plan_id, options);
+});
+StrategicActionItem.addHook('afterBulkCreate', 'annualProjection', (items, options) => {
+  for (const id of new Set(items.filter(item => !item.deleted_at).map(item => item.action_plan_id))) {
+    require('../services/annualActionPlanRealtime').afterAnnualCommit(id, options);
+  }
+});
+StrategicActionPlan.addHook('afterSave', 'annualProjection', (plan, options) => {
+  if (!plan.deleted_at && ['active', 'monitoring', 'closed'].includes(plan.status) && plan.changed('status')) {
+    require('../services/annualActionPlanRealtime').afterAnnualCommit(plan.id, options);
+  }
+});
 
 const StrategicActionItemVersion = sequelize.define('StrategicActionItemVersion', {
   id: uuidPk(),

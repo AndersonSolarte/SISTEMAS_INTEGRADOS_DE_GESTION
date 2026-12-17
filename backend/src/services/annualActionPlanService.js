@@ -8,8 +8,7 @@ const unitIdentity = unit => dependencyCode(String(unit?.code || '').replace(/^D
 function createAnnualActionPlanService({ models, sequelize, captureSchema, enqueueRepository = async () => {} }) {
   const { StrategicPlan: Ped, StrategicTerm: Term, StrategicCatalogItem: Unit,
     StrategicActionPlan: Plan, StrategicActionItem: Item, StrategicAnnualCarryForward: Receipt,
-    StrategicResponsibility: Responsibility, StrategicMonitoringResult: Monitoring,
-    StrategicActionItemVersion: Version, StrategicAuditEvent: Audit, User } = models;
+    StrategicResponsibility: Responsibility, StrategicAuditEvent: Audit, User } = models;
 
   const recordAudit = (actor, action, entity, id, previous, next, transaction) => Audit.create({
     actor_user_id: actor, action, entity_type: entity, entity_id: String(id),
@@ -106,36 +105,10 @@ function createAnnualActionPlanService({ models, sequelize, captureSchema, enque
         const history = receipts.filter(receipt => String(receipt.source_item_id) === String(item.id));
         if (history.some(receipt => receipt.source_fingerprint === sourceHash)) { report.skippedItems++; continue; }
         const same = targetItems.find(candidate => fingerprint(planningContent(candidate, comparisonSchema)) === sourceHash);
-        const previous = history[0];
         let result = same;
-        let operation = same ? (same.deleted_at ? 'deleted' : 'matched') : 'created';
+        const operation = same ? (same.deleted_at ? 'deleted' : 'matched') : 'created';
         let automatic = false;
-        if (!same && previous) {
-          const linked = targetItems.find(candidate => String(candidate.id) === String(previous.target_item_id));
-          if (!linked || linked.deleted_at) {
-            // A new source version may be copied after deletion; the deleted
-            // source version itself is already suppressed by its receipt.
-          } else if (previous.automatic_copy
-            && ['convocation', 'meeting_scheduled', 'formulation', 'adjustments'].includes(target.status)
-            && linked.status === 'active'
-            && fingerprint(planningContent(linked, comparisonSchema)) === previous.target_fingerprint
-            && linked.current_progress == null
-            && !await Monitoring.count({ where: { action_item_id: linked.id, deleted_at: null }, transaction })) {
-            result = linked; operation = 'updated'; automatic = true;
-            if (!dryRun) {
-              const before = linked.toJSON();
-              await Version.create({ action_item_id: linked.id, version: linked.version, snapshot: before,
-                justification: 'Actualización automática desde la vigencia anterior.', created_by: actor }, { transaction });
-              // Preserve destination-only execution/provenance even when it is
-              // empty. Nothing from the origin's annual execution is copied.
-              const preserved = { ...linked.custom_values };
-              for (const key of Object.keys(planningContent(linked, comparisonSchema).custom_values)) delete preserved[key];
-              await linked.update({ ...incoming, custom_values: { ...preserved, ...incoming.custom_values },
-                version: Number(linked.version || 1) + 1, updated_by: actor }, { transaction });
-              await recordAudit(actor, 'annual.item.update', 'action_item', linked.id, before, linked.toJSON(), transaction);
-            }
-          }
-        }
+        // Every changed source becomes a new activity; never overwrite a copy.
         if (operation === 'created') {
           report.createdItems++;
           if (!dryRun) {
@@ -145,8 +118,7 @@ function createAnnualActionPlanService({ models, sequelize, captureSchema, enque
             targetItems.push(result);
             await recordAudit(actor, 'annual.item.create', 'action_item', result.id, null, result.toJSON(), transaction);
           } else targetItems.push({ ...incoming, deleted_at: null });
-        } else if (operation === 'updated') report.updatedItems++;
-        else if (operation === 'matched') report.matchedItems++;
+        } else if (operation === 'matched') report.matchedItems++;
         else report.skippedItems++;
         if (!dryRun) {
           await Receipt.create({ source_plan_id: source.id, source_item_id: item.id, target_term_id: destination.id,
@@ -205,4 +177,6 @@ function startAnnualActionPlanWorker() {
   timer.unref?.();
   setTimeout(tick, 5000).unref?.();
 }
-module.exports = { createAnnualActionPlanService, startAnnualActionPlanWorker, reconcileAnnualActionPlans: options => getService().reconcile(options) };
+module.exports = { createAnnualActionPlanService, startAnnualActionPlanWorker,
+  synchronizeAnnualPlan: id => getService().syncPlan(id),
+  reconcileAnnualActionPlans: options => getService().reconcile(options) };

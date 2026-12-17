@@ -134,16 +134,21 @@ test('annual projection preserves existing next-year work, separates execution, 
       report = await service.syncPlan(source.id, { year: 2026 });
       assert.equal(report.createdItems + report.updatedItems, 0);
 
-      // Source update reaches an untouched automatic copy, with no execution.
+      // Even an untouched automatic copy is retained: every changed source
+      // becomes a distinct next-year activity with its own code.
       await second.update({ activity: 'Actividad faltante actualizada' }, { transaction });
       report = await service.syncPlan(source.id, { year: 2026, dryRun: true });
-      assert.equal(report.updatedItems, 1);
+      assert.equal(report.createdItems, 1);
+      assert.equal(report.updatedItems, 0);
       await copy.reload({ transaction });
       assert.equal(copy.activity, 'Actividad faltante');
       report = await service.syncPlan(source.id, { year: 2026 });
-      assert.equal(report.updatedItems, 1);
+      assert.equal(report.createdItems, 1);
+      assert.equal(report.updatedItems, 0);
       await copy.reload({ transaction });
-      assert.equal(copy.activity, second.activity);
+      assert.equal(copy.activity, 'Actividad faltante');
+      const updatedCopy = await Item.findOne({ where: { action_plan_id: target.id, activity: second.activity }, transaction });
+      assert.ok(updatedCopy && updatedCopy.id !== copy.id && updatedCopy.code !== copy.code);
 
       // Destination edits stay independent; later source changes are new rows.
       await copy.update({ target: 'Meta propia de 2027' }, { transaction });

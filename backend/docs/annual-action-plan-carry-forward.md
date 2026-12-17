@@ -3,7 +3,9 @@
 ## Alcance
 
 El trabajador del backend se inicia después de sincronizar los modelos de
-planeación. Cada 30 segundos revisa únicamente los planes en ejecución,
+planeación. Al guardar una actividad, inicia la proyección inmediatamente después
+del commit real de la transacción, con una agrupación breve de 250 ms. No espera
+al ciclo periódico. Como respaldo, cada 30 segundos revisa los planes en ejecución,
 seguimiento o cierre del año calendario actual en Colombia. Proyecta hacia el
 año inmediatamente siguiente del mismo PED activo, sin recorrer anticipadamente
 las demás vigencias. El PED debe tener configurada la vigencia destino, como lo
@@ -37,11 +39,10 @@ actividades existentes del año actual que todavía falten en el siguiente.
 - `pei_annual_carry_forward` registra origen, destino y huellas de contenido.
   Repetir el ciclo no duplica la misma versión. Esta tabla es nueva; no requiere
   alterar las tablas de actividades o las vigencias existentes.
-- Una copia automática sin cambios propios ni seguimientos puede recibir una
-  actualización mientras el plan siga en formulación, convocatoria o ajustes.
-  Si ya fue personalizada, el plan pasó a revisión/aprobación o tiene ejecución
-  registrada (incluso 0 %), se conserva y la nueva versión llega como otra fila.
-  Las coincidencias preexistentes se consideran trabajo manual protegido.
+- Cada modificación de formulación del origen llega como una actividad nueva al
+  destino, con código propio. No se sobrescriben copias anteriores, aunque nadie
+  las haya personalizado. Una versión con el mismo contenido se incorpora una
+  sola vez. Los cambios del destino nunca se escriben en el origen.
 - Eliminar en un año no borra registros de otro. Una versión eliminada en el
   destino no se recrea. Una versión nueva del origen sí puede agregarse. Un plan
   destino eliminado lógicamente no se recrea, salvo que se cree expresamente
